@@ -1294,3 +1294,82 @@ body.q-mode #toast.show{transform:translateX(-50%) translateY(0)}
 }
 .sj-steal-row{display:flex;align-items:center;gap:.45rem}
 .sj-steal-row .sj-steal-btn{flex:1;min-width:0}
+
+/* ── Narrow-viewport fixes (live-check findings) ─────────────────
+   Header must fit 390px with no clipped ends: logo + العب +
+   avatar/name (or تسجيل الدخول) stay visible; قسم الهدايا /
+   اشتر لعبة جديدة / SAR / تواصل معنا / ألعابي move into the
+   hamburger/avatar dropdowns (.mobile-only-action copies). */
+.mobile-only-action{display:none!important}
+@media(max-width:640px),(orientation:landscape) and (max-height:600px) and (max-width:900px){
+  .mobile-only-action{display:block!important}
+  .topbar{width:100%;max-width:100vw;gap:.35rem;padding-inline:.55rem;overflow:visible}
+  .topbar-start{gap:.35rem;flex:0 1 auto}
+  .menu-btn{padding:.2rem .3rem;font-size:1.35rem}
+  .brand-logo{height:36px}
+  .topbar .brand{padding:.15rem}
+  /* Only «العب» stays in the bar; the rest is in the menus */
+  .sj-nav{display:flex;gap:0;overflow:visible}
+  .sj-nav>:not(:first-child){display:none}
+  .sj-nav button{font-size:.98rem;padding:.3rem .25rem}
+  .topbar-left{gap:0;flex:0 1 auto}
+  #sarBtn,#giftBtn,#buyBtn,.cloud-badge{display:none}
+  .hdr-account-btn{gap:.4rem;padding:.2rem .15rem;max-width:132px}
+  .hdr-avatar{width:36px;height:36px;font-size:1.1rem}
+  .hdr-name{display:block;max-width:72px;font-size:.88rem}
+  .hdr-signin{gap:.3rem}
+  .hdr-signin-btn{font-size:.92rem;padding:.35rem .1rem}
+  #signUpBtn,.hdr-signin-sep,.hdr-sync-note{display:none}
+  /* Dropdowns always fully on-screen and scrollable if tall */
+  .main-menu,.account-menu{width:min(250px,calc(100vw - 1rem));min-width:0;
+    max-width:calc(100vw - 1rem);max-height:calc(100dvh - var(--topbar-h) - .8rem);
+    overflow-y:auto;overflow-x:hidden}
+  .account-menu{inset-inline-end:0}
+}
+/* Question frame pills never overlap (VAR / timer / points) */
+@media(orientation:portrait) and (max-width:640px){
+  .sj-var-pill{top:-19px;left:.55rem;font-size:.88rem;padding:.4rem .68rem;border-radius:11px}
+  .sj-timer-pill{top:-21px;min-width:0;width:152px;max-width:42vw;gap:.45rem;
+    padding:.38rem .65rem;font-size:1.08rem}
+  .sj-timer-pill button{font-size:.95rem;padding:.08rem .18rem}
+  .sj-points-pill{top:-18px;right:.55rem;font-size:.84rem;padding:.4rem .58rem;border-radius:11px}
+  .sj-cat-pill,.sj-backq-pill{right:.7rem;max-width:52%}
+  .sj-answer-pill{left:.7rem;padding:.55rem 1.45rem}
+}
+@media(orientation:landscape) and (max-height:600px){
+  .sj-var-pill{left:1rem;padding:.4rem .85rem}
+  .sj-timer-pill{min-width:min(252px,38vw);gap:.8rem;padding:.34rem 1rem}
+  .sj-points-pill{right:1.1rem}
+}
+/* Portrait sidebar columns must shrink, not clip at the edges */
+@media(orientation:portrait) and (max-width:640px){
+  .sj-q-side{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sj-q-team{min-width:0}
+  .sj-q-team-name{font-size:1rem;padding:.42rem .35rem}
+  .sj-q-score{font-size:1.15rem;padding:.34rem .5rem}
+  .sj-q-lives{gap:.35rem}
+  .sj-q-lives-label{font-size:.78rem}
+  .sj-q-lives .sj2-life-icons{gap:.3rem;padding:.3rem .35rem;min-width:0}
+  .sj-q-lives .sj2-life{width:30px;height:30px;font-size:.88rem}
+  .sj-steal-row{flex-wrap:wrap;justify-content:center}
+  .sj-steal-row .sj-steal-btn{flex:1 1 220px}
+}
+/* Landscape: answer pill + sidebar extras fully inside the viewport */
+@media(orientation:landscape) and (max-height:600px){
+  .sj-q-main{padding-bottom:.95rem}
+  .sj-q-side{gap:.45rem}
+  .sj-q-team{gap:.28rem}
+  .sj-q-team-name{padding:.26rem .65rem;font-size:.92rem}
+  .sj-q-score{padding:.2rem .65rem;font-size:1rem}
+  .sj-q-lives .sj2-life{width:28px;height:28px;font-size:.84rem}
+  .sj-q-lives .sj2-life-icons{padding:.2rem .4rem;gap:.34rem}
+  .sj-q-side-extra{gap:.3rem}
+  .sj-q-phase{font-size:.8rem;line-height:1.2}
+  .sj-steal-btn{padding:.36rem .65rem;font-size:.84rem}
+  .sj-q-side-extra .timer-setting{font-size:.8rem}
+  .sj-q-side-extra .timer-setting select{padding:.18rem .35rem;font-size:.8rem}
+}
+@media(orientation:landscape) and (max-height:600px){
+  .sj-steal-row{flex-direction:column;align-items:stretch;gap:.3rem}
+  .sj-steal-row .timer-setting{justify-content:center}
+}
