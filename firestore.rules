@@ -43,13 +43,20 @@ service cloud.firestore {
           && d.activation is map && d.activation.codes is list
           && d.activation.codes.size() == 0
           && d.categories is list && d.categories.size() <= 200
-          && d.questions is list && d.questions.size() <= 3000;
+          && d.questions is list && d.questions.size() <= 3000
+          && (!('history' in d) || (d.history is list && d.history.size() <= 200))
+          && (!('played' in d) || (d.played is list && d.played.size() <= 5000))
+          && (!('reports' in d) || (d.reports is list && d.reports.size() <= 100));
       }
 
       function validCreate() {
         return consistent(newDoc())
           && newDoc().creditGames == 0
-          && newDoc().redeemedCodes.size() == 0;
+          && newDoc().redeemedCodes.size() == 0
+          // Admin/content is owner-only: a new account starts from the
+          // shipped seed bank, never a self-authored inflated bank.
+          && newDoc().categories.size() <= 25
+          && newDoc().questions.size() <= 200;
         // trialGamesLeft is already constrained to 0..1 by consistent()
       }
 
@@ -85,9 +92,13 @@ service cloud.firestore {
         // One-time migration: adopt top-level fields bounded by the
         // existing nested values, no redeemed codes yet.
         let migrationOk = migrated
-          && newDoc().redeemedCodes.size() == 0
           && newDoc().trialGamesLeft <= oldTrial
-          && newDoc().creditGames <= oldCredit && newDoc().creditGames <= 100
+          && ((newDoc().redeemedCodes.size() == 0
+               && newDoc().creditGames <= oldCredit
+               && newDoc().creditGames <= 100)
+              // First-ever redeem on a pre-entitlement doc: exact
+              // code-backed increase from the nested legacy credit.
+              || creditIncreaseOk(oldCredit, []))
           && (newDoc().trialGamesLeft == oldTrial
               || (newDoc().trialGamesLeft == oldTrial - 1 && emailVerified()));
         // Normal writes: trial only 0/-1 (verified email to consume),
@@ -106,10 +117,16 @@ service cloud.firestore {
         let redeemKeepsTrial =
           newDoc().redeemedCodes.size() == oldRedeemed.size()
           || newDoc().trialGamesLeft == oldTrial;
+        // Content freeze: non-owners cannot edit categories/questions
+        // even via devtools/REST (admin panel is owner-only). Their
+        // profile/history/currentGame/played/reports/entitlements
+        // still update. One-time migration may merge seed content.
+        let contentFrozen = newDoc().categories == oldDoc().categories
+          && newDoc().questions == oldDoc().questions;
         return consistent(newDoc())
           && (migrationOk
-              || (!migrated && trialOk && creditOk && oneConsume
-                  && redeemKeepsTrial));
+              || (!migrated && contentFrozen && trialOk && creditOk
+                  && oneConsume && redeemKeepsTrial));
       }
 
       allow get: if self();

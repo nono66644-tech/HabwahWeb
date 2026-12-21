@@ -1459,3 +1459,5 @@ body.game-mode main:has(.winner){height:100dvh;overflow:hidden;padding:.4rem}
   .winner .grid.two{grid-template-columns:1fr 1fr}
   .winner h1{font-size:1.9rem}
 }
+
+.hidden{display:none!important}
