@@ -12,6 +12,73 @@ let game=null;              // active game
 let current=null;           // current question cell
 let timer={sec:0,id:null,running:false};
 let adminTab="questions", adminCat="all", adminSearch="";
+// Lovable merge: theme, activation codes/balance, played tracking
+function ensureState(){S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];}
+function activeCode(){try{return localStorage.getItem("habwa-active-code")||"";}catch(e){return"";}}
+function codeRec(){ensureState();return S.activation.codes.find(c=>c.code===activeCode());}
+function balance(){const r=codeRec();return r?r.remaining:null;}
+function gateCheck(replay){
+  ensureState();if(!S.activation.enabled||replay)return true;
+  const r=codeRec();
+  if(!r){openActivation();toast("أدخل كود التفعيل لبدء لعبة جديدة");return false;}
+  if(r.remaining<=0){toast("انتهى رصيد الألعاب الجديدة — يمكنك إعادة ألعابك السابقة");return false;}
+  return true;
+}
+function openActivation(){
+  openModal(`<img class="hero-logo" src="logo.png" alt=""><h2>تفعيل حبوة</h2>
+  <p class="muted">أدخل كود التفعيل لبدء لعبة جديدة. إعادة الألعاب السابقة مجانية.</p>
+  <input id="actCode" placeholder="HABWA-…" style="text-align:center">
+  <div class="row" style="justify-content:center;margin-top:1rem">
+  <button class="btn-primary" id="actBtn">تفعيل</button>
+  <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>
+  <p><a href="https://wa.me/966558400522" target="_blank" rel="noreferrer" style="color:var(--teal)">تواصل مع الإدارة للحصول على كود</a></p>`);
+  $("#actBtn").onclick=()=>{const code=$("#actCode").value.trim();
+    const r=S.activation.codes.find(c=>c.code===code);
+    if(!r)return toast("كود التفعيل غير صحيح");
+    if(r.remaining<=0)return toast("انتهت استخدامات هذا الكود");
+    try{localStorage.setItem("habwa-active-code",code);}catch(e){}
+    closeModal();toast("تم التفعيل بنجاح! مرحباً بك في حبوة");renderHome();};
+}
+function applyTheme(t){
+  const resolved=t==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):t;
+  document.documentElement.classList.toggle("light",resolved==="light");
+  document.documentElement.style.colorScheme=resolved;
+  const b=$("#themeBtn");if(b)b.textContent=resolved==="light"?"☀️":"🌙";
+}
+function initTheme(){
+  let t="dark";try{t=localStorage.getItem("habwa-theme")||"dark";}catch(e){}
+  applyTheme(t);
+  const b=$("#themeBtn");if(b)b.onclick=()=>{
+    const cur=document.documentElement.classList.contains("light")?"light":"dark";
+    const next=cur==="light"?"dark":"light";
+    try{localStorage.setItem("habwa-theme",next);}catch(e){}
+    applyTheme(next);};
+}
+function mediaField(name,label,kind){
+  return`<label>${label}<span class="upload-row"><input name="${name}" dir="ltr" placeholder="رابط أو ارفع من الجهاز">
+  <button type="button" class="upload-btn" data-upload="${name}" data-kind="${kind}">⬆️ رفع</button></span></label>`;
+}
+function bindUploads(root){
+  $$("[data-upload]",root||document).forEach(btn=>btn.onclick=()=>{
+    const input=document.createElement("input");input.type="file";
+    input.accept=btn.dataset.kind==="image"?"image/*":btn.dataset.kind==="video"?"video/*":"audio/*";
+    input.onchange=()=>{const f=input.files[0];if(!f)return;
+      if(btn.dataset.kind!=="image"&&f.size>700000)
+        return toast("الملف كبير للمزامنة السحابية — ارفعه لرابط خارجي والصق الرابط");
+      const reader=new FileReader();
+      reader.onload=()=>{const target=btn.closest("form").elements[btn.dataset.upload];
+        if(btn.dataset.kind==="image"){
+          const img=new Image();img.onload=()=>{const c=document.createElement("canvas");
+            const scale=Math.min(1,1000/Math.max(img.width,img.height));
+            c.width=img.width*scale;c.height=img.height*scale;
+            c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+            target.value=c.toDataURL("image/jpeg",.82);toast("تم رفع الصورة ✓");};
+          img.src=reader.result;
+        }else{target.value=reader.result;toast("تم رفع الملف ✓");}};
+      reader.readAsDataURL(f);};
+    input.click();});
+}
+
 
 function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");
   clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),3200);}
@@ -36,7 +103,7 @@ function showQR(q){
   const qr=`https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=8&data=${encodeURIComponent(url)}`;
   openModal(`<h2>📱 امسح QR من أي جوال</h2>
     <img class="qr" src="${qr}" alt="QR code">
-    <p class="muted">يفتح صفحة تعرض صورة السؤال واسمه كبيرة. على نفس الشبكة أو من أي مكان بعد النشر سحابياً.</p>
+    <p class="muted">محتوى سري بالـ QR: اختاروا شخصاً واحداً فقط ليمسح الباركود، وهو الوحيد المسموح له بتصويره. تظهر صورة السؤال واسمه كبيرة على جواله.</p>
     <p style="word-break:break-all" dir="ltr">${esc(url)}</p>
     <div class="row" style="justify-content:center"><button class="btn-teal" id="copyReveal">نسخ الرابط</button>
     <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
@@ -70,11 +137,13 @@ $("#tvBtn").onclick=async()=>{document.body.classList.toggle("tv");
 // ── Home ─────────────────────────────────────────────────────────
 function renderHome(){
   app.innerHTML=`<section class="hero">
-    <div style="font-size:3rem">🎉</div><h1>حبوة</h1>
+    <img class="hero-logo" src="logo.png" alt="حبوة"><h1>حبوة</h1>
     <p>6 فئات · 36 سؤالاً · فريقان · 3 وسائل مساعدة<br>لعبة مسابقات عربية للجوال والتلفزيون</p>
     <div class="cta"><button class="btn-primary" id="newGame">▶️ إنشاء لعبة</button>
     <button class="btn-teal" data-nav="history">🎮 ألعابي</button>
-    <button class="btn-ghost" data-nav="admin">🛠️ لوحة التحكم</button></div></section>
+    <button class="btn-ghost" data-nav="admin">🛠️ لوحة التحكم</button></div>
+    ${S.activation&&S.activation.enabled?`<div class="balance-card"><span>رصيد الألعاب الجديدة</span><strong>${balance()??"—"}</strong><button id="actOpen">كود التفعيل</button></div>`:""}
+    </section>
     <h2 class="section-title">الفئات</h2>
     <div class="grid cats">${S.categories.map(c=>`
       <article class="card cat-card">${c.image?`<img src="${esc(c.image)}" alt="">`:""}
@@ -84,12 +153,13 @@ function renderHome(){
     <div class="grid cats">${HABWAH_LIFELINES.map(l=>`
       <article class="card lifeline"><span class="icon">${l.icon}</span><strong>${l.name}</strong>
       <p class="muted">${l.desc}</p></article>`).join("")}</div>`;
-  $("#newGame").onclick=()=>startSetup();
+  $("#newGame").onclick=()=>{if(gateCheck(false))startSetup();};
+  const ao=$("#actOpen");if(ao)ao.onclick=openActivation;
 }
 
 // ── Setup ────────────────────────────────────────────────────────
-function startSetup(presetCats){
-  setup={cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
+function startSetup(presetCats,replay){
+  setup={replay:!!replay,cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
     teams:[{name:"الفريق الأول",players:""},{name:"الفريق الثاني",players:""}]};
   nav("setup");
 }
@@ -128,12 +198,16 @@ function renderSetup(){
     if(setup.cats.length!==6)return toast("اختر 6 فئات أولاً");
     if(setup.lifelines.length!==3)return toast("اختر 3 وسائل مساعدة");
     if(setup.teams.some(t=>!t.name.trim()))return toast("اكتب اسمي الفريقين");
+    if(!gateCheck(setup.replay))return;
     const lacking=setup.cats.filter(id=>qsOf(id).length<6);
     if(lacking.length)return toast("فئات تحتاج 6 أسئلة على الأقل: "+lacking.map(id=>catById(id).name).join("، "));
     newGame();};
 }
 function pickQuestions(catId){
-  const pool=[...qsOf(catId)];const cells=[];
+  ensureState();
+  const all=qsOf(catId);
+  const fresh=all.filter(q=>!S.played.includes(q.id));
+  const pool=fresh.length>=6?fresh:all;const cells=[];
   [200,200,400,400,600,600].forEach(points=>{
     let i=pool.findIndex(q=>q.points===points&&!cells.some(c=>c.qid===q.id));
     if(i<0)i=pool.findIndex(q=>!cells.some(c=>c.qid===q.id));
@@ -146,6 +220,9 @@ function newGame(){
       score:0,lifelines:[...setup.lifelines],usedLifelines:[]})),
     board:Object.fromEntries(setup.cats.map(id=>[id,pickQuestions(id)])),
     turn:Math.random()<.5?0:1,pitArmed:false,finished:false};
+  ensureState();
+  game.board&&Object.values(game.board).flat().forEach(c=>{if(!S.played.includes(c.qid))S.played.push(c.qid);});
+  if(S.activation.enabled&&!setup.replay){const r=codeRec();if(r&&r.remaining>0)r.remaining--;}
   S.currentGame=game;save();nav("board");
   toast("دور "+game.teams[game.turn].name);
 }
@@ -283,12 +360,12 @@ function renderWinner(){
       <p style="font-size:3rem;font-weight:900">${t.score}</p></article>`).join("")}</div>
     <div class="cta"><button class="btn-primary" id="againBtn">🔁 العب مرة ثانية</button>
     <button class="btn-ghost" data-nav="home">الخروج</button></div></section>`;
-  $("#againBtn").onclick=()=>startSetup(game.cats);
+  $("#againBtn").onclick=()=>startSetup(game.cats,true);
 }
 
 // ── History ──────────────────────────────────────────────────────
 function renderHistory(){
-  app.innerHTML=`<h1 class="section-title">ألعابي</h1>
+  app.innerHTML=`<h1 class="section-title">ألعابي</h1><p class="muted">تقدر تعيد أي لعبة لعبتها، بدون خصم من الرصيد</p>
   ${S.currentGame&&!S.currentGame.finished?`<section class="card"><strong>لعبة جارية</strong>
     <p class="muted">${S.currentGame.teams.map(t=>esc(t.name)+" "+t.score).join(" × ")}</p>
     <button class="btn-primary" id="resumeBtn">▶️ استئناف</button></section>`:""}
@@ -300,19 +377,20 @@ function renderHistory(){
       <button data-replay="${h.id}">🔁 إعادة لعب</button></article>`).join("")||'<p class="muted">لا ألعاب سابقة بعد</p>'}</div>`;
   const r=$("#resumeBtn");if(r)r.onclick=()=>{game=S.currentGame;nav("board");};
   $$("[data-replay]").forEach(b=>b.onclick=()=>{const h=S.history.find(x=>x.id===b.dataset.replay);
-    startSetup(h.cats.filter(id=>catById(id)));});
+    startSetup(h.cats.filter(id=>catById(id)),true);});
 }
 
 // ── Admin ────────────────────────────────────────────────────────
 function renderAdmin(){
   const tabs=[["questions","❓ الأسئلة"],["categories","🗂️ الفئات"],["bulk","📦 استيراد جماعي"],
-              ["ai","🤖 توليد AI"],["cloud","☁️ السحابة والنسخ"]];
+              ["ai","🤖 توليد AI"],["codes","🎟️ أكواد التفعيل"],["cloud","☁️ السحابة والنسخ"]];
   app.innerHTML=`<h1 class="section-title">لوحة التحكم</h1>
   <div class="tabs">${tabs.map(([id,label])=>`
     <button data-tab="${id}" class="${adminTab===id?"active":""}">${label}</button>`).join("")}</div>
   <div id="adminBody"></div>`;
   $$("[data-tab]").forEach(b=>b.onclick=()=>{adminTab=b.dataset.tab;renderAdmin();});
-  ({questions:adminQuestions,categories:adminCategories,bulk:adminBulk,ai:adminAI,cloud:adminCloud}[adminTab])();
+  setTimeout(()=>bindUploads(),0);
+  ({questions:adminQuestions,categories:adminCategories,bulk:adminBulk,ai:adminAI,codes:adminCodes,cloud:adminCloud}[adminTab])();
 }
 function catOptions(sel){return S.categories.map(c=>
   `<option value="${c.id}" ${c.id===sel?"selected":""}>${esc(c.icon||"")} ${esc(c.name)}</option>`).join("");}
@@ -328,12 +406,12 @@ function adminQuestions(){
       <label>السؤال<input name="text" required placeholder="نص السؤال"></label>
       <label>الإجابة<input name="answer" required placeholder="نص الإجابة"></label>
       <label>الاسم في QR (ولا كلمة)<input name="name" placeholder="مثال: اسم اللاعب"></label>
-      <label>صورة السؤال (رابط)<input name="qImage" dir="ltr" placeholder="https://…"></label>
-      <label>فيديو السؤال (رابط)<input name="qVideo" dir="ltr" placeholder="https://…mp4"></label>
-      <label>صوت السؤال (رابط)<input name="qAudio" dir="ltr" placeholder="https://…mp3"></label>
-      <label>صورة الإجابة (رابط)<input name="aImage" dir="ltr" placeholder="https://…"></label>
-      <label>فيديو الإجابة (رابط)<input name="aVideo" dir="ltr" placeholder="https://…mp4"></label>
-      <label>صوت الإجابة (رابط)<input name="aAudio" dir="ltr" placeholder="https://…mp3"></label>
+      ${mediaField("qImage","صورة السؤال","image")}
+      ${mediaField("qVideo","فيديو السؤال","video")}
+      ${mediaField("qAudio","صوت السؤال","audio")}
+      ${mediaField("aImage","صورة الإجابة","image")}
+      ${mediaField("aVideo","فيديو الإجابة","video")}
+      ${mediaField("aAudio","صوت الإجابة","audio")}
     </div>
     <div class="row" style="margin-top:1rem"><button class="btn-primary" type="submit">💾 حفظ السؤال</button>
     <button type="button" class="btn-ghost" id="qReset">مسح</button></div></form></section>
@@ -373,7 +451,7 @@ function adminCategories(){
   <section class="card"><h3>➕ إضافة فئة</h3><form id="catForm"><div class="grid two">
     <label>الاسم<input name="name" required placeholder="مثال: ولا كلمة"></label>
     <label>أيقونة<input name="icon" placeholder="🤫"></label>
-    <label>صورة الفئة (رابط)<input name="image" dir="ltr" placeholder="https://…"></label></div>
+    ${mediaField("image","صورة الفئة","image")}</div>
     <button class="btn-primary" style="margin-top:1rem">💾 حفظ الفئة</button></form></section>
   <div class="grid cats" style="margin-top:1rem">${S.categories.map(c=>`
     <article class="card cat-card">${c.image?`<img src="${esc(c.image)}" alt="">`:""}
@@ -401,7 +479,13 @@ function parseBulk(raw,fallbackCat){
       qImage:r.qImage||r.image||"",qVideo:r.qVideo||r.video||"",qAudio:r.qAudio||r.audio||"",
       aImage:r.aImage||"",aVideo:r.aVideo||"",aAudio:r.aAudio||""})).filter(r=>r.text&&r.answer);}
   // أسطر: فئة|نقاط|سؤال|إجابة|رابط صورة|اسم QR  (الفئة والنقاط اختيارية)
-  return raw.split("\n").map(line=>{const p=line.split("|").map(s=>s.trim());
+  return raw.split("\n").filter(l=>l.trim()&&!l.trim().startsWith("#")).map(line=>{const p=line.split("|").map(s=>s.trim());
+    // صيغة Lovable: فئة | سؤال | إجابة | نقاط | صورة سؤال | صورة إجابة
+    if(p.length>=4&&isNaN(+p[1])&&!isNaN(+p[3]))
+      return{category:p[0]||fallbackCat,points:+p[3]||200,text:p[1],answer:p[2],qImage:p[4]||"",aImage:p[5]||"",name:p[0]==="ولا كلمة"?p[1]:""};
+    // ولا كلمة: فئة | الكلمة | نقاط
+    if(p.length===3&&!isNaN(+p[2]))
+      return{category:p[0]||fallbackCat,points:+p[2]||200,text:"ولا كلمة",answer:p[1],name:p[1],qImage:""};
     if(p.length>=4)return{category:p[0]||fallbackCat,points:+p[1]||200,text:p[2],answer:p[3],qImage:p[4]||"",name:p[5]||""};
     if(p.length>=2)return{category:fallbackCat,points:200,text:p[0],answer:p[1],qImage:p[2]||"",name:""};
     return null;}).filter(r=>r&&r.text&&r.answer);
@@ -422,7 +506,7 @@ async function importRows(rows){
 }
 function adminBulk(){
   $("#adminBody").innerHTML=`<section class="card"><h3>📦 استيراد جماعي — آلاف الأسئلة مرة واحدة</h3>
-  <p class="muted">الصق JSON أو أسطراً بصيغة: <code>فئة|نقاط|سؤال|إجابة|رابط صورة|اسم QR</code>
+  <p class="muted">الصق JSON أو أسطراً بصيغة: <code>فئة|نقاط|سؤال|إجابة|رابط صورة|اسم QR</code> أو <code>فئة | سؤال | إجابة | نقاط | صورة سؤال | صورة إجابة</code> أو ولا كلمة: <code>ولا كلمة | الكلمة | نقاط</code>
   أو <code>سؤال|إجابة</code>. تُكشف التكرارات تلقائياً وتُنشأ الفئات الناقصة.</p>
   <label>الفئة الافتراضية<select id="bulkCat">${catOptions()}</select></label>
   <label style="margin-top:.8rem">البيانات<textarea id="bulkText" dir="auto" placeholder="كرة قدم|200|كم عدد لاعبي الفريق؟|11 لاعباً"></textarea></label>
@@ -446,7 +530,8 @@ function adminAI(){
   <label>العدد<input id="aiCount" type="number" min="1" max="200" value="12"></label></div>
   <button class="btn-primary" id="aiBtn" style="margin-top:1rem">✨ توليد للمراجعة</button>
   <label style="margin-top:1rem">النتيجة (راجع وعدّل ثم احفظ)<textarea id="aiOut"></textarea></label>
-  <button class="btn-teal" id="aiSave" style="margin-top:.8rem">💾 حفظ المعتمد</button></section>`;
+  <button class="btn-teal" id="aiSave" style="margin-top:.8rem">💾 حفظ المعتمد</button>
+  <button class="btn-ghost" id="aiAll" style="margin-top:.8rem">✨ توليد أسئلة كل الفئات بالـAI</button></section>`;
   $("#aiBtn").onclick=async()=>{const catId=$("#aiCat").value,count=+$("#aiCount").value||12;
     const cat=catById(catId);$("#aiBtn").disabled=true;$("#aiBtn").textContent="⏳ جاري التوليد…";
     try{let rows;
@@ -457,8 +542,51 @@ function adminAI(){
       toast("راجع الأسئلة ثم اضغط حفظ المعتمد");
     }catch(e){toast("فشل التوليد: "+e.message);}
     $("#aiBtn").disabled=false;$("#aiBtn").textContent="✨ توليد للمراجعة";};
+  $("#aiAll").onclick=async()=>{const count=+$("#aiCount").value||12;let lines=[];
+    for(const cat of S.categories){let rows;
+      if(window.HabwahAI)rows=await window.HabwahAI.generate({category:cat,count});
+      else rows=Array.from({length:count},(_,i)=>({points:[200,400,600][i%3],
+        text:`سؤال ${cat.name} رقم ${i+1} — عدّله هنا`,answer:"الإجابة هنا"}));
+      lines.push(...rows.map(r=>`${cat.name}|${r.points||200}|${r.text}|${r.answer}`));}
+    $("#aiOut").value=lines.join("\n");toast("راجع أسئلة كل الفئات ثم احفظ المعتمد");};
   $("#aiSave").onclick=async()=>{const rows=parseBulk($("#aiOut").value,$("#aiCat").value);
     const{added,skipped}=await importRows(rows);toast(`حُفظ ${added} سؤالاً (${skipped} مكرر)`);};
+}
+function adminCodes(){
+  ensureState();
+  $("#adminBody").innerHTML=`<section class="card"><h3>🎟️ إدارة التراخيص وأكواد التفعيل</h3>
+  <p class="muted">عند بدء لعبة جديدة تُخصم محاولة واحدة من رصيد الكود. إعادة الألعاب السابقة مجانية.
+  التفعيل اختياري: إذا كان مطفأً يلعب الجميع بدون كود.</p>
+  <label class="row"><input type="checkbox" id="actEnabled" ${S.activation.enabled?"checked":""} style="width:auto">
+  تفعيل شرط الكود لبدء لعبة جديدة</label>
+  <form id="codeForm" style="margin-top:1rem"><div class="grid two">
+    <label>كود التفعيل<input name="code" required placeholder="HABWA-اسم_العميل"></label>
+    <label>عدد المحاولات<input name="uses" type="number" min="1" value="10"></label></div>
+    <button class="btn-primary" style="margin-top:1rem">➕ إضافة كود تفعيل جديد</button></form>
+  <h4>أكواد التفعيل الحالية (${S.activation.codes.length})</h4>
+  ${S.activation.codes.map(c=>`<div class="row spread" style="border-bottom:1px solid #ffffff1c;padding:.6rem 0">
+    <span><strong dir="ltr">${esc(c.code)}</strong> · المتبقي ${c.remaining} من ${c.uses}</span>
+    <span class="row"><button data-copy-code="${esc(c.code)}">نسخ الكود</button>
+    <button data-del-code="${esc(c.code)}">🗑️ حذف الكود</button></span></div>`).join("")||'<p class="muted">لا توجد أكواد تفعيل. أضف كوداً جديداً من الأعلى.</p>'}
+  </section>
+  <section class="card" style="margin-top:1rem"><h3>📜 الأسئلة الملعوبة</h3>
+  <p class="muted">${S.played.length} سؤال استُخدم سابقاً — تُفضّل الأسئلة الجديدة عند إنشاء لعبة.</p>
+  <button id="resetPlayed">تصفير سجل الأسئلة الملعوبة</button></section>`;
+  $("#actEnabled").onchange=async e=>{S.activation.enabled=e.target.checked;await save();
+    toast(S.activation.enabled?"تم تفعيل شرط الكود":"أُلغي شرط الكود — اللعب مفتوح");};
+  $("#codeForm").onsubmit=async e=>{e.preventDefault();
+    const f=Object.fromEntries(new FormData(e.target));const code=f.code.trim();
+    if(code.length<4)return toast("كود التفعيل يجب أن يكون 4 أحرف على الأقل");
+    if(S.activation.codes.some(c=>c.code===code))return toast("هذا الكود موجود مسبقاً");
+    S.activation.codes.push({code,uses:+f.uses||1,remaining:+f.uses||1});
+    await save();toast("تمت إضافة الكود: "+code);adminCodes();};
+  $$("[data-copy-code]").forEach(b=>b.onclick=async()=>{
+    try{await navigator.clipboard.writeText(b.dataset.copyCode);toast("تم نسخ الكود");}catch(e){toast(b.dataset.copyCode);}});
+  $$("[data-del-code]").forEach(b=>b.onclick=async()=>{
+    if(!confirm("حذف الكود؟ من فعّل به سيبقى مفعّلاً حتى يمسح بيانات المتصفح."))return;
+    S.activation.codes=S.activation.codes.filter(c=>c.code!==b.dataset.delCode);
+    await save();adminCodes();});
+  $("#resetPlayed").onclick=async()=>{S.played=[];await save();toast("تم تصفير السجل");adminCodes();};
 }
 function adminCloud(){
   $("#adminBody").innerHTML=`<section class="card"><h3>☁️ البيانات والسحابة</h3>
@@ -510,9 +638,22 @@ window.addEventListener("habwah-auth",e=>{
     if(S.currentGame&&!S.currentGame.finished)game=S.currentGame;
     if(["home","admin","history"].includes(view))nav(view);}});
 
+// ── Profile / contact (Lovable) ──────────────────────────────────
+const profileBtn=$("#profileBtn");
+if(profileBtn)profileBtn.onclick=()=>{
+  ensureState();const u=HabwahDB.user;
+  openModal(`<img class="hero-logo" src="logo.png" alt=""><h2>الملف الشخصي</h2>
+  <p>${u?"👤 "+esc(u.displayName||u.email||"مسجّل دخول"):"غير مسجّل — سجّل دخول Google للمزامنة السحابية"}</p>
+  <p class="muted">رصيد الألعاب الجديدة: <strong>${balance()??"—"}</strong>
+  ${activeCode()?"· الكود: <span dir='ltr'>"+esc(activeCode())+"</span>":""}</p>
+  <p class="muted">${S.categories.length} فئة · ${S.questions.length} سؤال · ${S.history.length} لعبة سابقة</p>
+  <div class="row" style="justify-content:center">
+  <a class="btn-teal" style="padding:.8rem 1.4rem;border-radius:14px;text-decoration:none" href="https://wa.me/966558400522" target="_blank" rel="noreferrer">💬 تواصل معنا</a>
+  <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);};
+
 // ── Boot ─────────────────────────────────────────────────────────
 (async function boot(){
-  S=await HabwahDB.init();
+  S=await HabwahDB.init();ensureState();initTheme();
   renderAuth();
   const params=new URLSearchParams(location.search);
   if(params.get("reveal")){renderReveal(params);return;}
