@@ -100,8 +100,33 @@ function syncFsButtons(){
 document.addEventListener("fullscreenchange",syncFsButtons);
 document.addEventListener("click",e=>{
   if(e.target.closest("[data-fs]"))toggleFullscreen();});
+const TERMS_VERSION="2026-12-21";
+function currentUser(){return (HabwahDB.userInfo)||null;}
+function isOwner(){return !!(HabwahDB.isOwner);}
+function guestTrialUsed(){try{return localStorage.getItem("habwah_guest_trial_used")==="1";}catch(e){return false;}}
+function trialLeft(){
+  if(isOwner())return Infinity;
+  ensureTrial();
+  if(!currentUser()&&guestTrialUsed())return 0;
+  return Math.max(0,Number(S.trial.gamesLeft)||0);
+}
+function ensureTrial(){
+  if(isOwner())return; // owner state untouched by trial bookkeeping
+  if(!S.trial||typeof S.trial!=="object")S.trial={used:false,gamesLeft:1};
+  if(S.trial.gamesLeft===undefined)S.trial.gamesLeft=S.trial.used?0:1;
+  if(!currentUser()&&guestTrialUsed()){S.trial.used=true;S.trial.gamesLeft=0;}
+}
+function trialNoticeHTML(){
+  if(isOwner())return "";
+  const left=trialLeft(),bal=balance();
+  if(left>0)return `<div class="trial-badge" role="status">🎁 لعبتك التجريبية المجانية متاحة — أسئلة اللعبة التجريبية ثابتة وتتكرر</div>`;
+  if(bal&&bal>0)return `<div class="trial-badge credit" role="status">رصيد الألعاب: ${bal}</div>`;
+  return `<div class="trial-badge used" role="status">انتهت اللعبة التجريبية المجانية — فعّل كود لعب للاستمرار</div>`;
+}
 function ensureState(){S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];
   S.profile=S.profile||{firstName:"",lastName:"",phone:"",country:"+966",avatar:""};
+  if(!isOwner())S.credit=S.credit||{games:0};
+  ensureTrial();
   S.reports=S.reports||[];
   // Seed v2: merge newly added categories (ولا كلمة كروية/مطاعم السعودية/
   // قصص الأنبياء) into existing cloud/local state once, without wiping data
@@ -134,28 +159,109 @@ function stripDots(t){const m={"ب":"ٮ","ت":"ٮ","ث":"ٮ","ن":"ٮ","ي":"ى"
     .replace(/[ًٌٍَُِّْٰ]/g,"");}
 function activeCode(){try{return localStorage.getItem("habwa-active-code")||"";}catch(e){return"";}}
 function codeRec(){ensureState();return S.activation.codes.find(c=>c.code===activeCode());}
-function balance(){const r=codeRec();return r?r.remaining:null;}
+function creditGames(){ensureState();return Math.max(0,Number(S.credit&&S.credit.games)||0);}
+function balance(){const r=codeRec();const local=r?r.remaining:0;
+  const total=creditGames()+local;return total>0?total:(r?0:null);}
 function gateCheck(replay){
-  ensureState();if(!S.activation.enabled||replay)return true;
-  const r=codeRec();
-  if(!r){openActivation();toast("أدخل كود التفعيل لبدء لعبة جديدة");return false;}
-  if(r.remaining<=0){toast("انتهى رصيد الألعاب الجديدة — يمكنك إعادة ألعابك السابقة");return false;}
-  return true;
+  ensureState();
+  if(replay||isOwner())return true;
+  if(trialLeft()>0)return true;
+  if(balance()>0)return true;
+  if(!currentUser()){
+    openAuth("signup","انتهت لعبتك التجريبية المجانية. أنشئ حسابك عشان تكمل، أو فعّل كود لعب.");
+    return false;
+  }
+  openActivation("انتهت لعبتك التجريبية المجانية. فعّل كود لعب أو اهدي نفسك كود من قسم الهدايا عشان تكمل اللعب.");
+  return false;
 }
-function openActivation(){
+function consumeGameCredit(replay){
+  if(replay||isOwner())return "owner";
+  if(trialLeft()>0){
+    S.trial.gamesLeft=Math.max(0,(Number(S.trial.gamesLeft)||0)-1);
+    S.trial.used=S.trial.gamesLeft<=0;
+    if(!currentUser()){try{localStorage.setItem("habwah_guest_trial_used","1");}catch(e){}}
+    return "trial";
+  }
+  if(creditGames()>0){S.credit.games--;return "credit";}
+  const r=codeRec();
+  if(r&&r.remaining>0){r.remaining--;return "code";}
+  return "none";
+}
+const HABWAH_PACKAGES=[
+  {id:"one",name:"لعبة واحدة",games:1,price:9},
+  {id:"five",name:"5 ألعاب",games:5,price:35},
+  {id:"ten",name:"10 ألعاب",games:10,price:59}];
+const HABWAH_WHATSAPP="966558400522";
+function packageWhatsAppURL(pkg,gift){
+  const user=currentUser();
+  const who=user?("\nالاسم: "+profileName(user)+"\nالبريد: "+(user.email||"—")):"";
+  const msg=(gift?"السلام عليكم، أبغى أهدي باقة حبوة: ":"السلام عليكم، أبغى أشتري باقة حبوة: ")
+    +pkg.name+" بـ"+pkg.price+" ر.س"+who
+    +"\nأرسلوا لي تفاصيل الدفع وكود التفعيل، شكراً.";
+  return "https://wa.me/"+HABWAH_WHATSAPP+"?text="+encodeURIComponent(msg);
+}
+function openPackages(gift){
+  ensureState();
+  openModal(`<img class="hero-logo" src="assets/logo-orange.png" alt="حبوة">
+  <h2>${gift?"🎁 قسم الهدايا":"اشتر لعبة جديدة"}</h2>
+  ${trialNoticeHTML()}
+  <p class="muted">${gift?"اختر باقة واهدها لمن تحب، ويستلم كود تفعيل يلعب فيه.":"اختر باقتك، والدفع يدوي عبر واتساب ويوصلك كود التفعيل."}
+  الأسعار بالريال السعودي.</p>
+  <div class="packages-grid">${HABWAH_PACKAGES.map(pkg=>`
+    <article class="package-card">
+      <strong>${esc(pkg.name)}</strong>
+      <span class="package-price">${pkg.price} ر.س</span>
+      <span class="muted">${pkg.games} ${pkg.games===1?"لعبة":"ألعاب"} كاملة</span>
+      <a class="btn-primary package-buy" href="${packageWhatsAppURL(pkg,gift)}"
+        target="_blank" rel="noreferrer">${gift?"إهداء عبر واتساب":"شراء عبر واتساب"}</a>
+    </article>`).join("")}</div>
+  <div class="row" style="justify-content:center;margin-top:1rem">
+    <button class="btn-teal" id="pkgRedeem">عندي كود تفعيل</button>
+    <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>
+  <p class="muted"><button type="button" class="link-btn" data-nav="terms">الشروط والأحكام</button></p>`);
+  $("#pkgRedeem").onclick=()=>openActivation();
+}
+function openActivation(msg){
   openModal(`<img class="hero-logo" src="assets/logo-orange.png" alt="حبوة"><h2>تفعيل حبوة</h2>
-  <p class="muted">أدخل كود التفعيل لبدء لعبة جديدة. إعادة الألعاب السابقة مجانية.</p>
-  <input id="actCode" placeholder="HABWA-…" style="text-align:center">
+  <p class="muted">${esc(msg||"أدخل كود التفعيل لبدء لعبة جديدة. إعادة الألعاب السابقة مجانية.")}</p>
+  <input id="actCode" placeholder="HABWA-…" style="text-align:center" autocomplete="off">
   <div class="row" style="justify-content:center;margin-top:1rem">
   <button class="btn-primary" id="actBtn">تفعيل</button>
   <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>
-  <p><a href="https://wa.me/966558400522" target="_blank" rel="noreferrer" style="color:var(--teal)">تواصل مع الإدارة للحصول على كود</a></p>`);
-  $("#actBtn").onclick=()=>{const code=$("#actCode").value.trim();
+  <p><button type="button" class="link-btn" id="actPackages">اشتر باقة عبر واتساب</button>
+  · <a href="https://wa.me/${HABWAH_WHATSAPP}" target="_blank" rel="noreferrer" style="color:var(--teal)">تواصل مع الإدارة</a></p>`);
+  $("#actPackages").onclick=()=>openPackages(false);
+  $("#actBtn").onclick=async()=>{
+    const code=$("#actCode").value.trim();
+    if(!code)return toast("أدخل كود التفعيل");
+    const btn=$("#actBtn");btn.disabled=true;btn.textContent="جارٍ التحقق…";
+    const done=async(text)=>{await save();closeModal();toast(text);renderAuth();renderHome();};
+    // 1) Shared owner-issued code (signed-in users)
+    if(currentUser()){
+      try{
+        const res=await HabwahDB.redeemSharedCode(code);
+        ensureState();S.credit=S.credit||{games:0};
+        S.credit.games=(Number(S.credit.games)||0)+res.games;
+        return done("تم التفعيل بنجاح! أُضيف "+res.games+" لعبة لرصيدك");
+      }catch(e){
+        if(e&&e.code==="code-used"){btn.disabled=false;btn.textContent="تفعيل";
+          return toast("هذا الكود مستخدم من قبل");}
+        if(e&&e.code==="code-disabled"){btn.disabled=false;btn.textContent="تفعيل";
+          return toast("هذا الكود موقوف — تواصل مع الإدارة");}
+        // code-not-found / permission-denied → try local codes below
+        if(e&&e.code==="permission-denied")console.warn("Shared codes rules not published yet");
+      }
+    }
+    // 2) Local code in this account's own state (legacy / fallback)
     const r=S.activation.codes.find(c=>c.code===code);
-    if(!r)return toast("كود التفعيل غير صحيح");
+    btn.disabled=false;btn.textContent="تفعيل";
+    if(!r)return toast(currentUser()
+      ?"كود التفعيل غير صحيح"
+      :"كود التفعيل غير صحيح — سجّل دخولك أولاً عشان يرتبط الكود بحسابك");
     if(r.remaining<=0)return toast("انتهت استخدامات هذا الكود");
     try{localStorage.setItem("habwa-active-code",code);}catch(e){}
-    closeModal();toast("تم التفعيل بنجاح! مرحباً بك في حبوة");renderHome();};
+    return done("تم التفعيل بنجاح! رصيدك: "+r.remaining+" لعبة");
+  };
 }
 function applyTheme(t){
   const resolved=t==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):t;
@@ -270,7 +376,8 @@ function nav(v,opts){
   document.body.classList.toggle("q-mode",["question","answer"].includes(v));
   ({home:renderHome,setup:renderSetup,board:renderBoard,question:renderQuestion,
     answer:renderAnswer,winner:renderWinner,admin:renderAdmin,history:renderHistory,
-    account:renderAccount}[v]||renderHome)();
+    account:renderAccount,auth:renderAuthPage,terms:()=>renderLegal("terms"),
+    privacy:()=>renderLegal("privacy")}[v]||renderHome)();
   window.scrollTo(0,0);
   try{
     if(opts.replace)history.replaceState({view:v},"",location.pathname);
@@ -295,7 +402,9 @@ window.addEventListener("popstate",e=>{
 document.addEventListener("click",e=>{
   if(e.target.closest("[data-back]"))goBack();});
 document.addEventListener("click",e=>{const b=e.target.closest("[data-nav]");
-  if(b){const m=$("#mainMenu");if(m)m.classList.add("hidden");nav(b.dataset.nav);}});
+  if(b){const m=$("#mainMenu");if(m)m.classList.add("hidden");
+    if(modalOpen){closeModal();setTimeout(()=>nav(b.dataset.nav),60);}
+    else nav(b.dataset.nav);}});
 const menuBtn=$("#menuBtn");
 if(menuBtn)menuBtn.onclick=()=>{const m=$("#mainMenu");const open=m.classList.toggle("hidden")===false;
   menuBtn.setAttribute("aria-expanded",String(open));};
@@ -340,7 +449,7 @@ function renderHome(){
     ["students","حبوة STUDENTS","arc-blue",""]];
   const faqs=[
     ["كيف أنشئ لعبة؟","اضغط «إنشاء لعبة»، اختر ٦ فئات (كل فريق يختار ٣)، حدّد معلومات الفرق ووسائل المساعدة، وابدأ اللعب."],
-    ["هل فيه تجربة مجانية؟","لعبتك الأولى علينا. بعدها تقدر تفعّل كود لعب أو باقة من زر التفعيل إذا كانت مفعّلة عندك."],
+    ["هل فيه تجربة مجانية؟","ايه، لكل حساب لعبة تجريبية مجانية وحدة، وأسئلة اللعبة التجريبية ثابتة وتتكرر. بعدها تفعّل كود لعب أو باقة عشان تكمل."],
     ["هل تتكرر الأسئلة؟","حبوة تتتبع الأسئلة اللي لعبتها وتفضّل الأسئلة الجديدة كل ما أمكن."],
     ["أقدر أكمل لعبة بديتها؟","ايه، اللعبة الجارية محفوظة وتقدر تستأنفها من «ألعابي»."],
     ["هل فيه نصف نقاط؟","لا، نقاط السؤال كاملة للفريق اللي يجاوب صح: ٢٠٠ أو ٤٠٠ أو ٦٠٠."],
@@ -355,7 +464,8 @@ function renderHome(){
     <img class="sj-hero-logo" src="assets/logo-white.png" alt="حبوة">
     <h1 class="sj-slogan">السؤال علينا… والجواب عليكم</h1>
     <p class="sj-hero-sub">٦ فئات، ٣٦ سؤال، ومعاهم ٣ وسائل مساعدة</p>
-    ${activationOn?`<div class="balance-card"><span>رصيد الألعاب الجديدة</span><strong>${balance()??"—"}</strong><button id="actOpen">كود التفعيل</button></div>`:""}
+    ${trialNoticeHTML()}
+    ${activationOn&&isOwner()?`<div class="balance-card"><span>رصيد الألعاب الجديدة</span><strong>${balance()??"—"}</strong><button id="actOpen">كود التفعيل</button></div>`:""}
   </section>
   <section class="sj-arc-wrap" aria-label="أقسام حبوة">
     <div class="sj-arc">${arc.map(([id,label,cls,mark])=>`
@@ -371,7 +481,7 @@ function renderHome(){
       <button class="sj-video-play" id="videoPlay" aria-label="شرح اللعبة">▶</button>
       <span>شرح لعبة حبوة</span>
     </div>
-    <button class="sj-btn-red sj-btn-wide" id="buyPlay">${activationOn?"اشتر باقة والعب":"إنشاء لعبة"}</button>
+    <button class="sj-btn-red sj-btn-wide" id="buyPlay">${(!isOwner()&&trialLeft()<=0&&!(balance()>0))?"اشتر باقة والعب":(!isOwner()&&trialLeft()>0?"إنشاء لعبة — تجريبية مجانية":"إنشاء لعبة")}</button>
   </section>
   <section class="sj-section sj-explain">
     <h2>شرح الفئات</h2>
@@ -417,6 +527,8 @@ function renderHome(){
     <img class="sj-footer-logo" src="assets/logo-orange.png" alt="حبوة">
     <nav><button data-nav="home">العب</button><button data-nav="history">ألعابي</button>
     <button data-nav="admin">لوحة التحكم</button>
+    <button data-nav="terms">الشروط والأحكام</button>
+    <button data-nav="privacy">سياسة الخصوصية</button>
     <a href="https://wa.me/966558400522" target="_blank" rel="noreferrer">تواصل معنا</a></nav>
     <small>© حبوة — لعبة مسابقات عربية للجوال والتلفزيون</small>
   </section>
@@ -445,9 +557,9 @@ function renderHome(){
     else if(a==="kids")themed(["wordtypes","letters","general"],"حبوة كيدز: فئات خفيفة للصغار، أكمل الاختيار");
     else if(a==="students")themed(["science","history","geo","general"],"حبوة STUDENTS: أكمل اختيار الفئات");
   });
-  $("#buyPlay").onclick=()=>{if(activationOn)openActivation();else create();};
+  $("#buyPlay").onclick=()=>create();
   $("#closingCreate").onclick=create;
-  $("#giftPlayBtn").onclick=()=>openActivation();
+  $("#giftPlayBtn").onclick=()=>openPackages(true);
   $("#videoPlay").onclick=()=>{
     openModal(`<h2>شرح لعبة حبوة</h2>
       <p class="muted">٦ فئات و٣٦ سؤال لفريقين، وكل فريق يختار ٣ وسائل مساعدة.
@@ -508,6 +620,7 @@ function renderSetup(){
     <h1>إنشاء لعبة</h1>
     <h2>اختر فئاتكم — كل فريق ٣ فئات <span class="setup-count">${setup.cats.length}/6</span></h2>
     <span class="muted setup-head-hint">أول ٣ للفريق الأول، والثلاث اللي بعدها للفريق الثاني</span>
+    ${trialNoticeHTML()}
     ${fsBtn()}
   </div>
   <div class="setup-tools">
@@ -581,15 +694,45 @@ function pickQuestions(catId){
     const q=pool[i];cells.push({qid:q.id,points,used:false});});
   return cells;
 }
+function qById(id){
+  if(game&&game.trialQuestions&&game.trialQuestions[id])return game.trialQuestions[id];
+  return S.questions.find(x=>x.id===id);
+}
+// Trial game: SAME fixed seed questions for every account/device, so
+// a second account gains nothing. Deterministic ids per category.
+function pickTrialQuestions(catId){
+  const cat=catById(catId);
+  const seedCat=(window.HABWAH_SEED.categories||[]).find(c=>c.id===catId||(cat&&c.name===cat.name));
+  const seedQs=seedCat?window.HABWAH_SEED.questions.filter(q=>q.categoryId===seedCat.id):[];
+  const own=qsOf(catId).slice().sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+  const pool=seedQs.length>=6?seedQs:own;
+  const ladder=catType(cat)==="lista"?[3600,3600,3600,3600,3600,3600]:[200,200,400,400,600,600];
+  const cells=[],fixed={};
+  ladder.forEach(points=>{
+    let q=pool.find(x=>x.points===points&&!cells.some(c=>c.qid===x.id));
+    if(!q)q=pool.find(x=>!cells.some(c=>c.qid===x.id));
+    if(!q)return;
+    cells.push({qid:q.id,points,used:false});
+    fixed[q.id]=JSON.parse(JSON.stringify(q));
+  });
+  return {cells,fixed};
+}
 function newGame(){
   game={id:uid("game"),name:(setup.gameName||"").trim(),date:new Date().toISOString(),cats:[...setup.cats],
     teams:setup.teams.map(t=>({name:t.name.trim(),players:t.players.split("\n").map(s=>s.trim()).filter(Boolean),
       score:0,lifelines:[...setup.lifelines],usedLifelines:[]})),
-    board:Object.fromEntries(setup.cats.map(id=>[id,pickQuestions(id)])),
-    turn:Math.random()<.5?0:1,pitArmed:false,finished:false};
+    board:{},turn:Math.random()<.5?0:1,pitArmed:false,finished:false};
   ensureState();
+  const creditKind=consumeGameCredit(setup.replay);
+  game.trial=creditKind==="trial";
+  if(game.trial){
+    game.trialQuestions={};
+    setup.cats.forEach(id=>{const t=pickTrialQuestions(id);
+      game.board[id]=t.cells;Object.assign(game.trialQuestions,t.fixed);});
+  }else{
+    setup.cats.forEach(id=>{game.board[id]=pickQuestions(id);});
+  }
   game.board&&Object.values(game.board).flat().forEach(c=>{if(!S.played.includes(c.qid))S.played.push(c.qid);});
-  if(S.activation.enabled&&!setup.replay){const r=codeRec();if(r&&r.remaining>0)r.remaining--;}
   S.currentGame=game;save();nav("board");
   toast("دور "+game.teams[game.turn].name);
 }
@@ -874,7 +1017,7 @@ function openVarReport(q,c){
 }
 function renderQuestion(){
   if(!game||!current){nav("board");return;}
-  const q=S.questions.find(x=>x.id===current.qid);if(!q){toast("السؤال محذوف");nav("board");return;}
+  const q=qById(current.qid);if(!q){toast("السؤال محذوف");nav("board");return;}
   const c=catById(current.catId),opp=game.teams[1-game.turn],cur=game.teams[game.turn];
   initQState(q,c);
   const t=qState.type,wala=t==="wala";
@@ -999,7 +1142,7 @@ function answerSpecial(q,c){
 }
 function renderAnswer(){
   if(!game||!current){nav("board");return;}
-  const q=S.questions.find(x=>x.id===current.qid);
+  const q=qById(current.qid);
   const c=catById(current.catId);initQState(q,c);
   // شاشة الإجابة هي مكان ظهور الصورة والاسم؛ في ولا كلمة الصورة السرية
   // قد تكون محفوظة كصورة سؤال، فنعرضها هنا إن لم توجد صورة إجابة
@@ -1295,38 +1438,105 @@ function adminAI(){
   $("#aiSave").onclick=async()=>{const rows=parseBulk($("#aiOut").value,$("#aiCat").value);
     const{added,skipped}=await importRows(rows);toast(`حُفظ ${added} سؤالاً (${skipped} مكرر)`);};
 }
+function genCode(){
+  const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out="HABWA-";
+  for(let i=0;i<8;i++)out+=chars[Math.floor(Math.random()*chars.length)];
+  return out;
+}
+function codeDate(v){
+  if(!v)return "—";
+  const d=v.seconds?new Date(v.seconds*1000):new Date(v);
+  return isNaN(d)?"—":d.toLocaleString("ar");
+}
 function adminCodes(){
   ensureState();
-  $("#adminBody").innerHTML=`<section class="card"><h3>🎟️ إدارة التراخيص وأكواد التفعيل</h3>
-  <p class="muted">عند بدء لعبة جديدة تُخصم محاولة واحدة من رصيد الكود. إعادة الألعاب السابقة مجانية.
-  التفعيل اختياري: إذا كان مطفأً يلعب الجميع بدون كود.</p>
+  if(!isOwner()){
+    $("#adminBody").innerHTML=`<section class="card"><h3>🎟️ رصيد الألعاب</h3>
+    ${trialNoticeHTML()}
+    <p>رصيدك الحالي: <strong>${balance()??0}</strong> لعبة.
+    أكواد التفعيل يصدرها مالك حبوة بعد الشراء عبر واتساب، وتُسترد مرة وحدة وترتبط بحسابك.</p>
+    <div class="row"><button class="btn-primary" id="myRedeem">تفعيل كود</button>
+    <button class="btn-teal" id="myPackages">شراء باقة</button></div></section>
+    <section class="card" style="margin-top:1rem"><h3>📜 الأسئلة الملعوبة</h3>
+    <p class="muted">${S.played.length} سؤال استُخدم سابقاً.</p>
+    <button id="resetPlayed">تصفير سجل الأسئلة الملعوبة</button></section>`;
+    $("#myRedeem").onclick=()=>openActivation();
+    $("#myPackages").onclick=()=>openPackages(false);
+    $("#resetPlayed").onclick=async()=>{S.played=[];await save();toast("تم تصفير السجل");adminCodes();};
+    return;
+  }
+  $("#adminBody").innerHTML=`<section class="card"><h3>🎟️ أكواد التفعيل المشتركة (المالك)</h3>
+  <p class="muted">ولّد كوداً حسب الباقة وارسله للعميل بعد الدفع اليدوي عبر واتساب.
+  الكود يُسترد مرة وحدة من حساب العميل ويضيف ألعاب الباقة لرصيده.
+  الباقات: ${HABWAH_PACKAGES.map(x=>esc(x.name)+" "+x.price+" ر.س").join(" · ")}.</p>
+  <form id="sharedCodeForm"><div class="grid two">
+    <label>الباقة<select name="games">${HABWAH_PACKAGES.map(x=>
+      `<option value="${x.games}">${esc(x.name)} — ${x.price} ر.س</option>`).join("")}</select></label>
+    <label>الكود (اتركه فاضياً للتوليد التلقائي)<input name="code" placeholder="HABWA-XXXXXXXX" autocomplete="off"></label></div>
+    <button class="btn-primary" style="margin-top:1rem">➕ توليد كود تفعيل</button></form>
+  <div id="sharedCodesList" style="margin-top:1rem"><p class="muted">جارٍ تحميل الأكواد المشتركة…</p></div>
+  </section>
+  <section class="card" style="margin-top:1rem"><h3>أكواد محلية قديمة (${S.activation.codes.length})</h3>
   <label class="row"><input type="checkbox" id="actEnabled" ${S.activation.enabled?"checked":""} style="width:auto">
-  تفعيل شرط الكود لبدء لعبة جديدة</label>
-  <form id="codeForm" style="margin-top:1rem"><div class="grid two">
-    <label>كود التفعيل<input name="code" required placeholder="HABWA-اسم_العميل"></label>
-    <label>عدد المحاولات<input name="uses" type="number" min="1" value="10"></label></div>
-    <button class="btn-primary" style="margin-top:1rem">➕ إضافة كود تفعيل جديد</button></form>
-  <h4>أكواد التفعيل الحالية (${S.activation.codes.length})</h4>
+  تفعيل شرط الكود المحلي (وضع قديم)</label>
   ${S.activation.codes.map(c=>`<div class="row spread" style="border-bottom:1px solid #ffffff1c;padding:.6rem 0">
     <span><strong dir="ltr">${esc(c.code)}</strong> · المتبقي ${c.remaining} من ${c.uses}</span>
     <span class="row"><button data-copy-code="${esc(c.code)}">نسخ الكود</button>
-    <button data-del-code="${esc(c.code)}">🗑️ حذف الكود</button></span></div>`).join("")||'<p class="muted">لا توجد أكواد تفعيل. أضف كوداً جديداً من الأعلى.</p>'}
+    <button data-del-code="${esc(c.code)}">🗑️ حذف الكود</button></span></div>`).join("")
+    ||'<p class="muted">لا أكواد محلية.</p>'}
   </section>
   <section class="card" style="margin-top:1rem"><h3>📜 الأسئلة الملعوبة</h3>
   <p class="muted">${S.played.length} سؤال استُخدم سابقاً — تُفضّل الأسئلة الجديدة عند إنشاء لعبة.</p>
   <button id="resetPlayed">تصفير سجل الأسئلة الملعوبة</button></section>`;
+  const renderShared=(codes,err)=>{
+    const box=$("#sharedCodesList");if(!box)return;
+    if(err){box.innerHTML=`<p class="muted">تعذّر تحميل الأكواد المشتركة (${esc(err.code||err.message||"")}) —
+      غالباً قواعد Firestore للأكواد لم تُنشر بعد. الأكواد المحلية تحت ما زالت تعمل.</p>`;return;}
+    box.innerHTML=`<h4>الأكواد المشتركة (${codes.length})</h4>`+(codes.map(c=>`
+      <div class="row spread" style="border-bottom:1px solid #ffffff1c;padding:.6rem 0;flex-wrap:wrap;gap:.5rem">
+      <span><strong dir="ltr">${esc(c.code)}</strong> · ${c.games} لعبة ·
+      ${c.status==="redeemed"?`✅ مسترد بواسطة ${esc(c.redeemedEmail||c.redeemedBy||"")} · ${codeDate(c.redeemedAt)}`
+        :c.status==="disabled"?"⛔ موقوف":"🟢 غير مستخدم"}</span>
+      <span class="row"><button data-copy-code="${esc(c.code)}">نسخ الكود</button>
+      ${c.status==="unused"?`<button data-disable-shared="${esc(c.code)}">إيقاف</button>
+      <button data-del-shared="${esc(c.code)}">🗑️ حذف</button>`:""}</span></div>`).join("")
+      ||'<p class="muted">لا أكواد مشتركة بعد.</p>');
+    bindCodeButtons();
+  };
+  const loadShared=async()=>{
+    try{renderShared(await HabwahDB.listSharedCodes());}
+    catch(e){renderShared(null,e);}};
+  const bindCodeButtons=()=>{
+    $$("[data-copy-code]").forEach(b=>b.onclick=async()=>{
+      try{await navigator.clipboard.writeText(b.dataset.copyCode);toast("تم نسخ الكود");}
+      catch(e){toast(b.dataset.copyCode);}});
+    $$("[data-del-shared]").forEach(b=>b.onclick=async()=>{
+      if(!confirm("حذف الكود غير المستخدم؟"))return;
+      try{await HabwahDB.deleteSharedCode(b.dataset.delShared);toast("تم حذف الكود");loadShared();}
+      catch(e){toast("تعذّر الحذف: "+(e.code||e.message));}});
+    $$("[data-disable-shared]").forEach(b=>b.onclick=async()=>{
+      try{await HabwahDB.disableSharedCode(b.dataset.disableShared);toast("تم إيقاف الكود");loadShared();}
+      catch(e){toast("تعذّر الإيقاف: "+(e.code||e.message));}});
+  };
+  bindCodeButtons();loadShared();
+  $("#sharedCodeForm").onsubmit=async e=>{e.preventDefault();
+    const f=Object.fromEntries(new FormData(e.target));
+    const code=(f.code||"").trim().toUpperCase()||genCode();
+    if(code.length<4)return toast("الكود قصير جداً");
+    try{
+      await HabwahDB.createSharedCode(code,+f.games||1);
+      toast("تم توليد الكود: "+code);
+      try{await navigator.clipboard.writeText(code);}catch(_){}
+      loadShared();
+    }catch(err){
+      toast(err&&err.code==="code-exists"?"هذا الكود موجود مسبقاً"
+        :"تعذّر توليد الكود ("+((err&&err.code)||"")+") — تأكد من نشر قواعد Firestore");
+    }};
   $("#actEnabled").onchange=async e=>{S.activation.enabled=e.target.checked;await save();
-    toast(S.activation.enabled?"تم تفعيل شرط الكود":"أُلغي شرط الكود — اللعب مفتوح");};
-  $("#codeForm").onsubmit=async e=>{e.preventDefault();
-    const f=Object.fromEntries(new FormData(e.target));const code=f.code.trim();
-    if(code.length<4)return toast("كود التفعيل يجب أن يكون 4 أحرف على الأقل");
-    if(S.activation.codes.some(c=>c.code===code))return toast("هذا الكود موجود مسبقاً");
-    S.activation.codes.push({code,uses:+f.uses||1,remaining:+f.uses||1});
-    await save();toast("تمت إضافة الكود: "+code);adminCodes();};
-  $$("[data-copy-code]").forEach(b=>b.onclick=async()=>{
-    try{await navigator.clipboard.writeText(b.dataset.copyCode);toast("تم نسخ الكود");}catch(e){toast(b.dataset.copyCode);}});
+    toast(S.activation.enabled?"تم تفعيل شرط الكود المحلي":"أُلغي شرط الكود المحلي");};
   $$("[data-del-code]").forEach(b=>b.onclick=async()=>{
-    if(!confirm("حذف الكود؟ من فعّل به سيبقى مفعّلاً حتى يمسح بيانات المتصفح."))return;
+    if(!confirm("حذف الكود المحلي؟"))return;
     S.activation.codes=S.activation.codes.filter(c=>c.code!==b.dataset.delCode);
     await save();adminCodes();});
   $("#resetPlayed").onclick=async()=>{S.played=[];await save();toast("تم تصفير السجل");adminCodes();};
@@ -1361,10 +1571,10 @@ function adminCloud(){
   $("#adminBody").innerHTML=`<section class="card"><h3>☁️ البيانات والسحابة</h3>
   <p>المزوّد الحالي: <strong>${esc(HabwahDB.adapter.name)}</strong> ·
   ${S.categories.length} فئة · ${S.questions.length} سؤال · ${S.history.length} لعبة سابقة</p>
-  <p class="muted">متصل بـ Firebase: سجّل دخول Google من الشريط العلوي لتُحفظ البيانات
-  في Firestore ‏(<code>habwah_web/state</code>) وتتزامن عند كل حفظ. بدون تسجيل دخول
-  أو عند انقطاع النت يعمل التطبيق من النسخة المحلية ويزامن لاحقاً.
-  الوسائط تُحفظ روابطها على الأسئلة.</p>
+  <p class="muted">متصل بـ Firebase: بياناتك تُحفظ في Firestore في مستند حسابك
+  ‏(<code>${isOwner()?"habwah_web/state":"habwah_users/حسابك"}</code>) وتتزامن عند كل حفظ.
+  كل حساب مستقل عن غيره. بدون تسجيل دخول أو عند انقطاع النت يعمل التطبيق من
+  النسخة المحلية الخاصة بحسابك ويزامن لاحقاً. الوسائط تُحفظ روابطها على الأسئلة.</p>
   <div class="row"><button class="btn-teal" id="exportBtn">⬇️ تصدير نسخة احتياطية JSON</button>
   <label class="btn-ghost" style="padding:.7rem 1.1rem;border-radius:14px;cursor:pointer">⬆️ استيراد نسخة
     <input type="file" id="importFile" accept=".json" hidden></label>
@@ -1381,28 +1591,87 @@ function adminCloud(){
 }
 
 // ── Header account + Firebase auth UI ────────────────────────────
+// Registration/sign-in: Google + email/password (verification message
+// goes to email). No phone OTP; phone is an optional profile field.
 let accountTab="profile";
+let authState={mode:"signin",msg:"",name:"",email:"",phone:"",country:"+966",terms:false,done:""};
 function googleUser(detail){
   if(detail&&detail.user)return detail.user;
-  return HabwahDB.user?{displayName:HabwahDB.user.displayName||"",
-    email:HabwahDB.user.email||"",photoURL:HabwahDB.user.photoURL||""}:null;
+  return currentUser();
 }
 function profileName(user){
   ensureState();const pr=S.profile||{};
   const edited=[pr.firstName,pr.lastName].filter(Boolean).join(" ").trim();
-  return edited||(user&&(user.displayName||user.email))||"ضيف حبوة";
+  return edited||(user&&(user.displayName||user.email||user.phoneNumber))||"ضيف حبوة";
 }
 function avatarHTML(user,cls){
   ensureState();const src=(S.profile&&S.profile.avatar)||(user&&user.photoURL)||"";
   if(src)return `<img class="${cls||"hdr-avatar"}" src="${esc(src)}" alt="">`;
   return `<span class="${cls||"hdr-avatar"} hdr-avatar-fallback" aria-hidden="true">👤</span>`;
 }
+function termsAcceptedLocal(){
+  try{return localStorage.getItem("habwah_terms_accepted")===TERMS_VERSION;}catch(e){return false;}
+}
+function markTermsAcceptedLocal(){
+  try{localStorage.setItem("habwah_terms_accepted",TERMS_VERSION);}catch(e){}
+}
+async function recordTermsAcceptance(){
+  markTermsAcceptedLocal();
+  ensureState();
+  if(S.profile.termsVersion!==TERMS_VERSION){
+    S.profile.termsVersion=TERMS_VERSION;
+    S.profile.termsAcceptedAt=new Date().toISOString();
+    await save();
+  }
+}
+function termsExtra(){return {termsVersion:TERMS_VERSION,termsAcceptedAt:new Date().toISOString()};}
+function authErrorArabic(e){
+  const code=(e&&e.code)||"";
+  const map={
+    "auth/email-already-in-use":"هذا البريد مسجّل من قبل — سجّل دخولك أو استعد كلمة المرور",
+    "auth/invalid-email":"صيغة البريد الإلكتروني غير صحيحة",
+    "auth/weak-password":"كلمة المرور ضعيفة — استخدم 6 أحرف على الأقل",
+    "auth/user-not-found":"ما لقينا حساب بهذا البريد — أنشئ حساباً جديداً",
+    "auth/wrong-password":"كلمة المرور غير صحيحة",
+    "auth/invalid-credential":"البريد أو كلمة المرور غير صحيحة",
+    "auth/too-many-requests":"محاولات كثيرة — انتظر شوي وحاول مرة ثانية",
+    "auth/popup-closed-by-user":"أُغلقت نافذة تسجيل الدخول قبل إكمالها",
+    "auth/popup-blocked":"المتصفح منع النافذة المنبثقة — اسمح بها وحاول مرة ثانية",
+    "auth/network-request-failed":"تعذّر الاتصال — تأكد من الإنترنت وحاول مرة ثانية",
+    "auth/operation-not-allowed":"تسجيل الدخول بالبريد غير مفعّل بعد من الإدارة",
+    "auth/requires-recent-login":"لأمان حسابك سجّل دخولك مرة ثانية ثم أعد المحاولة"};
+  return map[code]||("تعذّرت العملية"+(code?" ("+code+")":"")+" — حاول مرة ثانية");
+}
+function renderVerifyBanner(user){
+  let bar=$("#verifyBanner");
+  const need=user&&(user.providerIds||[]).includes("password")&&!user.emailVerified;
+  if(!need){if(bar)bar.remove();return;}
+  if(!bar){
+    bar=document.createElement("div");bar.id="verifyBanner";bar.className="verify-banner";
+    const header=document.querySelector(".topbar");
+    header.after(bar);
+  }
+  bar.innerHTML=`<span>📧 بريدك غير مؤكّد بعد — أرسلنا رسالة تحقق إلى
+    <strong dir="ltr">${esc(user.email||"")}</strong>. تقدر تلعب، بس أكّد بريدك عشان ما يضيع حسابك.</span>
+    <button type="button" id="resendVerifyBtn">إعادة إرسال رسالة التحقق</button>`;
+  $("#resendVerifyBtn").onclick=async e=>{
+    e.target.disabled=true;
+    try{await HabwahDB.resendVerification();
+      toast("أرسلنا رسالة تحقق جديدة إلى بريدك 📧");}
+    catch(err){toast(authErrorArabic(err));e.target.disabled=false;}};
+}
 function renderAuth(detail){
   const area=$("#authArea"),badge=$("#cloudBadge");
   if(!area)return;
   const user=googleUser(detail);
-  const status=detail?detail.status:HabwahDB.status;
-  if(badge)badge.textContent=user?"☁️ متزامن":"☁️ محلي";
+  const sync=detail?detail.syncStatus:HabwahDB.syncStatus;
+  if(badge)badge.textContent=!user?"☁️ محلي"
+    :sync==="local-only"?"☁️ محلي فقط":sync==="synced"?"☁️ متزامن":"☁️ حسابي";
+  const buy=$("#buyBtn");
+  if(buy)buy.innerHTML=(!isOwner()&&trialLeft()>0)
+    ?`لعبة تجريبية مجانية<span class="buy-plus" aria-hidden="true">🎁</span>`
+    :`اشتر لعبة جديدة<span class="buy-plus" aria-hidden="true">+</span>`;
+  renderVerifyBanner(user);
   if(user){
     area.innerHTML=`<div class="hdr-account">
       <button type="button" id="accountMenuBtn" class="hdr-account-btn" aria-haspopup="menu" aria-expanded="false">
@@ -1415,6 +1684,8 @@ function renderAuth(detail){
         <button class="mobile-only-action" data-header-action="gift" role="menuitem">🎁 قسم الهدايا</button>
         <button class="mobile-only-action" data-header-action="buy" role="menuitem">اشتر لعبة جديدة</button>
         <button class="mobile-only-action" data-header-action="sar" role="menuitem">SAR · العملة</button>
+        <button data-nav="terms" role="menuitem">الشروط والأحكام</button>
+        <button data-nav="privacy" role="menuitem">سياسة الخصوصية</button>
         <button id="signOutBtn" role="menuitem"><span aria-hidden="true">⎋</span> خروج</button>
       </div></div>`;
     const btn=$("#accountMenuBtn"),menu=$("#accountMenu");
@@ -1423,23 +1694,17 @@ function renderAuth(detail){
       btn.setAttribute("aria-expanded",String(open));};
     $("#signOutBtn").onclick=async()=>{
       menu.classList.add("hidden");
-      try{await HabwahDB.signOut();toast("تم تسجيل الخروج — البيانات محفوظة محلياً");}
+      try{await HabwahDB.signOut();toast("تم تسجيل الخروج");}
       catch(e){toast("تعذّر تسجيل الخروج");}
-      renderAuth();};
+      setup=null;game=null;current=null;
+      renderAuth();nav("home");};
   }else{
     area.innerHTML=`<div class="hdr-signin">
       <button type="button" id="signInBtn" class="hdr-signin-btn">تسجيل الدخول</button>
       <span class="hdr-signin-sep" aria-hidden="true">|</span>
-      <button type="button" id="signUpBtn" class="hdr-signin-btn">إنشاء حساب جديد</button>
-      <span class="hdr-sync-note">${status==="offline"?"يعمل محلياً":""}</span></div>`;
-    const doSignIn=async()=>{
-      const btns=$$(".hdr-signin-btn");btns.forEach(b=>b.disabled=true);
-      try{await HabwahDB.signIn();toast("تم تسجيل الدخول والمزامنة مع Firebase ☁️");}
-      catch(e){console.warn(e);const code=(e&&e.code)||"unknown";
-        toast(`تعذّر تسجيل الدخول (${code}) — التطبيق يعمل محلياً`,7000);}
-      renderAuth();};
-    $("#signInBtn").onclick=doSignIn;
-    $("#signUpBtn").onclick=doSignIn;
+      <button type="button" id="signUpBtn" class="hdr-signin-btn">إنشاء حساب جديد</button></div>`;
+    $("#signInBtn").onclick=()=>openAuth("signin");
+    $("#signUpBtn").onclick=()=>openAuth("signup");
   }
 }
 document.addEventListener("click",e=>{
@@ -1448,36 +1713,248 @@ document.addEventListener("click",e=>{
     menu.classList.add("hidden");
   if(e.target.closest("#accountMenu [data-nav]")&&menu)menu.classList.add("hidden");
 });
-// Header pills: buy / gifts / SAR → activation flow (or create game)
+function openAuth(mode,msg){
+  authState.mode=mode||"signin";
+  if(authState.mode==="signup")authState.terms=false;
+  authState.msg=msg||"";
+  authState.done="";
+  if(view==="auth")renderAuthPage();else nav("auth");
+}
+function renderAuthPage(){
+  ensureState();
+  const signup=authState.mode==="signup";
+  const needTerms=signup||!termsAcceptedLocal();
+  app.innerHTML=`<div class="auth-page">
+  <div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button></div>
+  <section class="auth-card">
+    <img class="auth-logo" src="assets/logo-orange.png" alt="حبوة">
+    <h1>${signup?"إنشاء حساب جديد":"تسجيل الدخول"}</h1>
+    <div class="account-tabs auth-tabs" role="tablist">
+      <button data-auth-mode="signup" class="${signup?"active":""}" role="tab">إنشاء حساب</button>
+      <button data-auth-mode="signin" class="${signup?"":"active"}" role="tab">تسجيل الدخول</button>
+    </div>
+    ${authState.done?`<div class="auth-done" role="status">${authState.done}
+      <div class="row" style="justify-content:center;margin-top:1rem">
+      <button class="btn-primary" id="authDonePlay">ابدأ اللعب</button>
+      <button class="btn-ghost" id="authDoneResend">إعادة إرسال رسالة التحقق</button></div></div>`:""}
+    ${authState.msg?`<p class="auth-msg" role="status">${esc(authState.msg)}</p>`:""}
+    <button type="button" id="googleAuthBtn" class="google-btn">
+      <span class="google-g" aria-hidden="true">G</span> ${signup?"إنشاء حساب بـ Google":"تسجيل الدخول بـ Google"}</button>
+    <div class="auth-divider"><span>أو بالبريد الإلكتروني</span></div>
+    <form id="authForm" class="auth-form" novalidate>
+      ${signup?`<label>الاسم<input name="name" value="${esc(authState.name)}"
+        placeholder="اسمك" autocomplete="name" required></label>`:""}
+      <label>البريد الإلكتروني<input name="email" type="email" dir="ltr"
+        value="${esc(authState.email)}" placeholder="you@example.com"
+        autocomplete="email" required></label>
+      <label>كلمة المرور<input name="password" type="password" dir="ltr"
+        placeholder="••••••••" autocomplete="${signup?"new-password":"current-password"}" required></label>
+      ${signup?`<label>تأكيد كلمة المرور<input name="password2" type="password" dir="ltr"
+        placeholder="••••••••" autocomplete="new-password" required></label>
+      <label>رقم الجوال (اختياري)<span class="phone-row">
+        <select name="country" aria-label="مفتاح الدولة">
+          ${["+966","+965","+971","+974","+973","+968","+20","+962"].map(c=>
+            `<option value="${c}" ${authState.country===c?"selected":""}>${c}</option>`).join("")}
+        </select>
+        <input name="phone" value="${esc(authState.phone)}" placeholder="5xxxxxxxx"
+          inputmode="tel" autocomplete="tel-national"></span></label>`:""}
+      ${needTerms?`<label class="terms-check">
+        <input type="checkbox" id="termsCheck" ${authState.terms?"checked":""}>
+        <span>أوافق على <button type="button" class="link-btn" data-nav="terms">الشروط والأحكام</button>
+        و<button type="button" class="link-btn" data-nav="privacy">سياسة الخصوصية</button></span></label>`:""}
+      <p class="auth-error" id="authError" role="alert"></p>
+      <button class="btn-primary auth-submit" type="submit">
+        ${signup?"إنشاء الحساب":"تسجيل الدخول"}</button>
+      ${signup?"":`<button type="button" class="link-btn" id="forgotBtn">نسيت كلمة المرور؟</button>`}
+    </form>
+    <p class="muted auth-note">${signup
+      ?"بعد إنشاء الحساب تجيك رسالة تحقق على بريدك الإلكتروني. لكل حساب لعبة تجريبية مجانية وحدة، وأسئلتها ثابتة وتتكرر."
+      :"تقدر تلعب كضيف بدون حساب، ولك لعبة تجريبية مجانية."}</p>
+  </section></div>`;
+  const errBox=$("#authError");
+  const fail=(m)=>{errBox.textContent=m;};
+  const termsOk=()=>!needTerms||($("#termsCheck")&&$("#termsCheck").checked);
+  const syncForm=()=>{
+    const f=$("#authForm");if(!f)return;
+    const d=Object.fromEntries(new FormData(f));
+    authState.name=d.name||authState.name;
+    authState.email=d.email||"";
+    authState.phone=d.phone||"";
+    authState.country=d.country||authState.country;
+    const tc=$("#termsCheck");if(tc)authState.terms=tc.checked;
+  };
+  $$("[data-auth-mode]").forEach(b=>b.onclick=()=>{
+    syncForm();authState.mode=b.dataset.authMode;authState.msg="";authState.done="";
+    renderAuthPage();});
+  $("#authForm").addEventListener("input",syncForm);
+  $$("#authForm [data-nav]").forEach(b=>b.addEventListener("click",syncForm,true));
+  const tc=$("#termsCheck");
+  if(tc)tc.onchange=()=>{authState.terms=tc.checked;};
+  $("#googleAuthBtn").onclick=async e=>{
+    syncForm();
+    if(!termsOk())return fail("لازم توافق على الشروط والأحكام وسياسة الخصوصية أولاً");
+    e.target.disabled=true;
+    try{
+      await HabwahDB.signIn(needTerms?termsExtra():null);
+      if(needTerms)await recordTermsAcceptance();
+      toast("تم تسجيل الدخول والمزامنة ☁️");
+      renderAuth();nav("home");
+    }catch(err){fail(authErrorArabic(err));e.target.disabled=false;}
+  };
+  const forgot=$("#forgotBtn");
+  if(forgot)forgot.onclick=async()=>{
+    syncForm();
+    const email=(authState.email||"").trim();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      return fail("اكتب بريدك الإلكتروني أولاً عشان نرسل لك رابط استعادة كلمة المرور");
+    forgot.disabled=true;
+    try{await HabwahDB.resetPassword(email);
+      authState.msg="أرسلنا رسالة استعادة كلمة المرور إلى بريدك 📧";renderAuthPage();}
+    catch(err){fail(authErrorArabic(err));forgot.disabled=false;}
+  };
+  const donePlay=$("#authDonePlay");
+  if(donePlay)donePlay.onclick=()=>nav("home");
+  const doneResend=$("#authDoneResend");
+  if(doneResend)doneResend.onclick=async()=>{
+    doneResend.disabled=true;
+    try{await HabwahDB.resendVerification();toast("أرسلنا رسالة تحقق جديدة إلى بريدك 📧");}
+    catch(err){toast(authErrorArabic(err));doneResend.disabled=false;}};
+  $("#authForm").onsubmit=async e=>{
+    e.preventDefault();syncForm();
+    const d=Object.fromEntries(new FormData(e.target));
+    const email=String(d.email||"").trim(),password=String(d.password||"");
+    if(signup&&!String(d.name||"").trim())return fail("اكتب اسمك");
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail("صيغة البريد الإلكتروني غير صحيحة");
+    if(password.length<6)return fail("كلمة المرور لازم تكون 6 أحرف على الأقل");
+    if(signup&&password!==String(d.password2||""))return fail("كلمتا المرور غير متطابقتين");
+    if(!termsOk())return fail("لازم توافق على الشروط والأحكام وسياسة الخصوصية أولاً");
+    const btn=$(".auth-submit");btn.disabled=true;
+    btn.textContent=signup?"جارٍ إنشاء الحساب…":"جارٍ تسجيل الدخول…";
+    try{
+      if(signup){
+        const res=await HabwahDB.registerEmail({name:String(d.name).trim(),email,password,
+          phone:String(d.phone||"").trim(),country:d.country||"+966",...termsExtra()});
+        await recordTermsAcceptance();
+        renderAuth();
+        authState.done=res.verificationSent
+          ?"✅ تم إنشاء حسابك! أرسلنا رسالة تحقق إلى بريدك الإلكتروني — افتحها واضغط رابط التحقق. لعبتك التجريبية المجانية جاهزة، وأسئلتها ثابتة وتتكرر."
+          :"✅ تم إنشاء حسابك! تعذّر إرسال رسالة التحقق الحين — اضغط إعادة الإرسال. لعبتك التجريبية المجانية جاهزة.";
+        authState.msg="";renderAuthPage();
+      }else{
+        await HabwahDB.signInEmail({email,password,
+          ...(needTerms?termsExtra():{})});
+        if(needTerms)await recordTermsAcceptance();
+        toast("تم تسجيل الدخول والمزامنة ☁️");
+        renderAuth();nav("home");
+      }
+    }catch(err){
+      fail(authErrorArabic(err));
+      btn.disabled=false;
+      btn.textContent=signup?"إنشاء الحساب":"تسجيل الدخول";
+    }
+  };
+}
+// Header pills: buy / gifts / SAR → packages (manual WhatsApp payment)
 function headerPills(){
   const buy=$("#buyBtn"),gift=$("#giftBtn"),sar=$("#sarBtn");
-  const doBuy=()=>{ensureState();
-    if(S.activation.enabled)openActivation();
-    else if(gateCheck(false))startSetup();};
-  const doActivation=()=>openActivation();
-  if(buy)buy.onclick=doBuy;
-  if(gift)gift.onclick=doActivation;
-  if(sar)sar.onclick=doActivation;
-  // Mobile copies live in the hamburger/avatar dropdowns (the pills
-  // themselves are hidden on narrow screens); delegate so the
-  // dynamically-rendered account menu works too.
+  if(buy)buy.onclick=()=>openPackages(false);
+  if(gift)gift.onclick=()=>openPackages(true);
+  if(sar)sar.onclick=()=>openPackages(false);
   document.addEventListener("click",e=>{
     const b=e.target.closest("[data-header-action]");if(!b)return;
     const accountMenu=$("#accountMenu");if(accountMenu)accountMenu.classList.add("hidden");
     const mainMenu=$("#mainMenu");if(mainMenu)mainMenu.classList.add("hidden");
     const menuBtn=$("#menuBtn");if(menuBtn)menuBtn.setAttribute("aria-expanded","false");
-    if(b.dataset.headerAction==="buy")doBuy();else doActivation();});
+    if(b.dataset.headerAction==="gift")openPackages(true);
+    else openPackages(false);});
 }
 window.addEventListener("habwah-auth",e=>{
   renderAuth(e.detail);
-  if(e.detail&&e.detail.state&&S){S=HabwahDB.state;ensureState();
-    if(S.currentGame&&!S.currentGame.finished)game=S.currentGame;
-    if(["home","admin","history","account"].includes(view))nav(view);}});
+  if(e.detail&&e.detail.state&&S){
+    S=HabwahDB.state;ensureState();
+    if(e.detail.accountChanged){
+      setup=null;current=null;
+      game=(S.currentGame&&!S.currentGame.finished)?S.currentGame:null;
+      if(["board","question","answer","setup","winner"].includes(view))nav("home");
+      else if(["home","admin","history","account"].includes(view))nav(view);
+    }else if(["home","admin","history","account"].includes(view))nav(view);
+  }
+  if(e.detail&&e.detail.syncStatus==="local-only"&&e.detail.user)
+    toast("حسابك يعمل محلياً الحين — المزامنة السحابية غير مفعّلة بعد",5000);
+});
 
-// ── حسابي (account page: name editing, avatar, phone) ───────────
+// ── الشروط والأحكام + سياسة الخصوصية ─────────────────────────────
+function renderLegal(which){
+  const privacy=which==="privacy";
+  const contact=`<a href="https://wa.me/${HABWAH_WHATSAPP}" target="_blank" rel="noreferrer">واتساب تواصل معنا</a>`;
+  const termsBody=`
+  <h2>1) التعريفات</h2>
+  <p>«حبوة» لعبة مسابقات عربية جماعية لفريقين تُقدَّم عبر موقع إلكتروني، و«المستخدم» كل من يزور الموقع أو ينشئ حساباً أو يلعب، و«المالك» مشغّل حبوة وصاحب حقوقها، و«الكود» كود التفعيل الرقمي الذي يمنح رصيد ألعاب، و«اللعبة التجريبية» اللعبة المجانية الواحدة لكل حساب.</p>
+  <h2>2) وصف الخدمة</h2>
+  <p>تتيح حبوة إنشاء مباريات أسئلة بين فريقين بفئات ووسائل مساعدة، وإدارة أسئلة وفئات خاصة بالمستخدم من لوحة التحكم، وشراء رصيد ألعاب عبر أكواد تفعيل رقمية. لكل حساب جديد لعبة تجريبية مجانية واحدة، وأسئلة اللعبة التجريبية ثابتة وتتكرر لكل الحسابات والأجهزة، وبعدها يتطلب إنشاء لعبة جديدة رصيداً عبر كود تفعيل.</p>
+  <h2>3) الحساب ومسؤوليات المستخدم</h2>
+  <p>يلتزم المستخدم بتقديم معلومات صحيحة عند التسجيل، والحفاظ على سرية كلمة المرور وبيانات الدخول، وهو مسؤول عن كل نشاط يتم من حسابه. لكل شخص حساب واحد، ولا يجوز إنشاء حسابات متعددة للتحايل على حدود اللعبة التجريبية أو العروض. التسجيل متاح بالبريد الإلكتروني مع رسالة تحقق، أو بحساب Google. رقم الجوال اختياري ولا يُستخدم للتحقق.</p>
+  <h2>4) الاستخدام المقبول</h2>
+  <p>يُحظر الغش أو التلاعب بالنتائج أو الرصيد أو الأكواد، وإساءة الاستخدام أو تعطيل الخدمة أو محاولة الوصول غير المصرح به، ونشر أو رفع محتوى مخالف لأنظمة المملكة العربية السعودية أو منتهك لحقوق الغير، ونسخ أسئلة حبوة أو وسائطها أو علامتها وإعادة نشرها أو بيعها دون إذن كتابي من المالك.</p>
+  <h2>5) المحتوى والملكية الفكرية</h2>
+  <p>اسم حبوة وشعارها وتصميمها وأسئلتها الجاهزة مملوكة للمالك. المحتوى الذي يرفعه المستخدم (أسئلة وصور ووسائط) يبقى ملكاً له، ويمنح حبوة ترخيصاً غير حصري لعرضه داخل اللعبة وتخزينه ومزامنته لغرض تشغيل حسابه. يتحمل المستخدم مسؤولية امتلاكه حق استخدام ما يرفعه.</p>
+  <h2>6) الشراء وأكواد التفعيل والدفع اليدوي</h2>
+  <p>الباقات الحالية: لعبة واحدة 9 ر.س، و5 ألعاب 35 ر.س، و10 ألعاب 59 ر.س. الأسعار بالريال السعودي وتشمل ضريبة القيمة المضافة متى انطبقت. الدفع حالياً يدوي عبر واتساب: يختار المستخدم الباقة، ويتواصل عبر ${contact}، وبعد تأكيد الدفع يُسلَّم كود التفعيل رقمياً عبر واتساب أو البريد. الكود يُسترد مرة واحدة ويرتبط بالحساب الذي استرده، ويضيف رصيد الألعاب المعلن في باقته. إعادة لعب الألعاب السابقة لا تستهلك رصيداً ما لم يُعلن خلاف ذلك.</p>
+  <h2>7) الاسترداد والاستبدال</h2>
+  <p>وفق نظام التجارة الإلكترونية السعودي ولائحته: إذا كان الكود معيباً أو غير مطابق للباقة المشتراة أو لم يُسلَّم، يحق للمستخدم طلب إصلاح الخلل أو استبدال الكود أو استرداد المبلغ بحسب الحال. بعد استرداد الكود واستهلاك رصيده لا يُسترد المبلغ إلا إذا أوجب النظام ذلك. تُقدَّم طلبات الاسترداد عبر ${contact} مع إثبات الشراء ورقم الكود، وتُعالج خلال المدد النظامية، ويُعاد المبلغ بوسيلة الدفع نفسها ما أمكن.</p>
+  <h2>8) الألعاب المجانية والعروض</h2>
+  <p>اللعبة التجريبية والعروض والهدايا خاضعة لشروطها المعلنة، ولا تُستبدل نقداً، ويجوز تعديلها أو إيقافها مستقبلاً دون أثر رجعي على رصيد مدفوع لم يُستهلك.</p>
+  <h2>9) توفر الخدمة والتغييرات</h2>
+  <p>تُقدَّم الخدمة كما هي وبحدود الإمكان، وقد تتوقف مؤقتاً للصيانة أو لأسباب خارجة عن السيطرة. يجوز تطوير المزايا والفئات والأسئلة وتعديلها، مع الحفاظ على الرصيد المدفوع غير المستهلك أو تعويضه بما يعادله.</p>
+  <h2>10) الإيقاف والإنهاء</h2>
+  <p>يجوز إيقاف أو إنهاء حساب يخالف هذه الشروط أو الأنظمة، مع إشعار المستخدم متى أمكن. يستطيع المستخدم طلب حذف حسابه وبياناته عبر ${contact}، مع الاحتفاظ بما يوجب النظام الاحتفاظ به.</p>
+  <h2>11) حدود المسؤولية</h2>
+  <p>إلى الحد الذي تسمح به أنظمة المملكة، لا تتحمل حبوة المسؤولية عن أضرار غير مباشرة أو فقدان بيانات ناتج عن أجهزة المستخدم أو اتصاله أو خدمات أطراف ثالثة. لا يحدّ هذا البند من أي حق مقرر للمستهلك نظاماً ولا من المسؤولية عن الغش أو الخطأ الجسيم.</p>
+  <h2>12) الخصوصية</h2>
+  <p>تعالج حبوة بيانات الحساب واللعب وفق <button type="button" class="link-btn" data-nav="privacy">سياسة الخصوصية</button> وبما يتوافق مع نظام حماية البيانات الشخصية السعودي.</p>
+  <h2>13) استخدام الأطفال</h2>
+  <p>استخدام الأطفال للخدمة يكون بعلم ولي الأمر وإشرافه، وولي الأمر مسؤول عن عمليات الشراء التي تتم من حساب الطفل أو جهازه.</p>
+  <h2>14) تعديل الشروط</h2>
+  <p>يجوز تعديل هذه الشروط، ويُنشر التعديل في هذه الصفحة مع تاريخ التحديث، ويُشعَر المستخدمون بالتغييرات الجوهرية بوسيلة مناسبة قبل سريانها متى أمكن. استمرار الاستخدام بعد السريان يعد قبولاً.</p>
+  <h2>15) القانون الحاكم والاختصاص</h2>
+  <p>تخضع هذه الشروط لأنظمة المملكة العربية السعودية، وتختص محاكم المملكة بالنظر في أي نزاع ينشأ عنها، بعد محاولة الحل الودي عبر ${contact}.</p>
+  <h2>16) التواصل</h2>
+  <p>للاستفسارات والطلبات: ${contact}.</p>`;
+  const privacyBody=`
+  <h2>1) البيانات التي نجمعها</h2>
+  <p>بيانات الحساب: الاسم والبريد الإلكتروني وصورة الملف الشخصي ورقم الجوال الاختياري الذي تدخله بنفسك. بيانات اللعب: الفئات والأسئلة التي تنشئها، وألعابك ونتائجك ورصيدك وأكوادك المستردة، وقبولك للشروط. لا نجمع بيانات دفع بطاقات؛ الدفع اليدوي عبر واتساب يتم خارج الموقع.</p>
+  <h2>2) أغراض المعالجة</h2>
+  <p>تشغيل حسابك ومزامنة بياناتك بين أجهزتك، وتمكين اللعب ولوحة التحكم، وتسليم الأكواد والرصيد، والدعم الفني، ومنع إساءة الاستخدام، والوفاء بالالتزامات النظامية. الأساس النظامي هو تنفيذ العقد معك وموافقتك والمصلحة المشروعة والالتزامات النظامية بحسب الحال.</p>
+  <h2>3) المشاركة والمعالجون</h2>
+  <p>تُخزَّن البيانات لدى مزودي خدمة سحابية (مثل Firebase من Google) لتشغيل تسجيل الدخول وقاعدة البيانات، ولا تُباع بياناتك الشخصية. لا نشاركها مع أطراف أخرى إلا بموافقتك أو لمتطلب نظامي أو لحماية الحقوق.</p>
+  <h2>4) الاحتفاظ والحذف</h2>
+  <p>نحتفظ ببياناتك طوال نشاط حسابك، وبعد طلب الحذف نحذفها أو نجهّلها خلال مدة معقولة، عدا ما يوجب النظام الاحتفاظ به (مثل سجلات الشراء). نسخ المتصفح المحلية على جهازك يمكنك مسحها من إعدادات المتصفح.</p>
+  <h2>5) حقوقك</h2>
+  <p>وفق نظام حماية البيانات الشخصية السعودي، لك حق العلم والوصول إلى بياناتك وطلب تصحيحها أو حذفها أو تقييد معالجتها والاعتراض عليها وسحب موافقتك حيث تكون المعالجة مبنية عليها، دون إخلال بمشروعية ما تم قبل السحب. لممارسة حقوقك تواصل عبر ${contact}، ونرد خلال المدد النظامية.</p>
+  <h2>6) الأمان</h2>
+  <p>نطبق تدابير تقنية وتنظيمية مناسبة، منها عزل بيانات كل حساب عن غيره وقصر الوصول على صاحب الحساب. حافظ على سرية كلمة مرورك ولا تشاركها.</p>
+  <h2>7) الأطفال</h2>
+  <p>حسابات الأطفال واستخدامهم يكون بعلم ولي الأمر، ويستطيع ولي الأمر طلب الوصول لبيانات الطفل أو حذفها عبر ${contact}.</p>
+  <h2>8) التحديثات والتواصل</h2>
+  <p>قد نحدّث هذه السياسة وننشر النسخة الجديدة هنا مع تاريخ التحديث. للاستفسارات: ${contact}. راجع أيضاً <button type="button" class="link-btn" data-nav="terms">الشروط والأحكام</button>.</p>`;
+  app.innerHTML=`<div class="legal-page">
+  <div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button></div>
+  <article class="legal-card">
+    <h1>${privacy?"سياسة الخصوصية":"الشروط والأحكام"}</h1>
+    <p class="legal-updated">آخر تحديث: 21 ديسمبر 2026 · الإصدار ${TERMS_VERSION}</p>
+    ${privacy?privacyBody:termsBody}
+    <div class="row" style="justify-content:center;margin-top:1.6rem">
+      <button class="btn-primary" data-back>رجوع</button>
+      <button class="btn-ghost" data-nav="${privacy?"terms":"privacy"}">${privacy?"الشروط والأحكام":"سياسة الخصوصية"}</button>
+    </div>
+  </article></div>`;
+}
+
+// ── حسابي (account page: name editing, avatar, phone, password) ──
 function renderAccount(){
   ensureState();
-  const user=googleUser(null),pr=S.profile;
+  const user=currentUser(),pr=S.profile;
+  const providers=(user&&user.providerIds)||[];
   const countries=[["+966","Saudi Arabia (+966)"],["+965","Kuwait (+965)"],
     ["+971","UAE (+971)"],["+974","Qatar (+974)"],["+973","Bahrain (+973)"],
     ["+968","Oman (+968)"],["+20","Egypt (+20)"],["+962","Jordan (+962)"]];
@@ -1492,14 +1969,27 @@ function renderAccount(){
       </div>
     </div>
     ${user?"":`<div class="account-signin-note">
-      <p>أنت غير مسجّل دخول. تقدر تعدّل اسمك محلياً، أو سجّل دخول Google عشان يتزامن حسابك سحابياً.</p>
-      <button class="btn-primary" id="acctSignIn">تسجيل دخول Google</button></div>`}
+      <p>أنت غير مسجّل دخول. تقدر تعدّل اسمك محلياً، أو سجّل دخولك عشان يتزامن حسابك سحابياً.</p>
+      <button class="btn-primary" id="acctSignIn">تسجيل الدخول / إنشاء حساب</button></div>`}
     ${accountTab==="password"?`
     <div class="account-password">
-      <p>تسجيل دخولك في حبوة يتم بحساب Google، فما فيه كلمة مرور خاصة بحبوة.
-      لتغيير كلمة مرور حسابك ادخل إعدادات أمان Google:</p>
-      <a class="btn-primary account-google-link" href="https://myaccount.google.com/security"
-        target="_blank" rel="noreferrer">إعدادات أمان Google</a>
+      ${!user?`<p>سجّل دخولك أولاً عشان تغيّر كلمة المرور.</p>
+        <button class="btn-primary" id="acctSignIn2">تسجيل الدخول</button>`
+      :providers.includes("password")?`
+        <form id="passwordForm" class="auth-form" style="text-align:start">
+          <label>كلمة المرور الحالية<input name="current" type="password" dir="ltr"
+            autocomplete="current-password" required></label>
+          <label>كلمة المرور الجديدة<input name="next" type="password" dir="ltr"
+            autocomplete="new-password" required></label>
+          <label>تأكيد كلمة المرور الجديدة<input name="next2" type="password" dir="ltr"
+            autocomplete="new-password" required></label>
+          <p class="auth-error" id="passwordError" role="alert"></p>
+          <button class="btn-primary" type="submit">تغيير كلمة المرور</button>
+        </form>`
+      :`<p>تسجيل دخولك في حبوة يتم بحساب Google، فما فيه كلمة مرور خاصة بحبوة.
+        لتغيير كلمة مرور حسابك ادخل إعدادات أمان Google:</p>
+        <a class="btn-primary account-google-link" href="https://myaccount.google.com/security"
+          target="_blank" rel="noreferrer">إعدادات أمان Google</a>`}
     </div>`:`
     <form id="profileForm" class="account-form">
       <div class="account-avatar-wrap">
@@ -1508,6 +1998,9 @@ function renderAccount(){
         <input type="file" id="avatarFile" accept="image/*" hidden>
         <strong class="account-display-name">${esc(profileName(user))}</strong>
         ${user&&user.email?`<span class="muted" dir="ltr">${esc(user.email)}</span>`:""}
+        ${user&&providers.includes("password")&&!user.emailVerified
+          ?`<span class="muted">📧 البريد غير مؤكّد بعد</span>`:""}
+        ${isOwner()?`<span class="muted">👑 حساب المالك — لعب غير محدود</span>`:trialNoticeHTML()}
       </div>
       <div class="account-fields">
         <label>الاسم الأول<input name="firstName" value="${esc(pr.firstName||"")}" placeholder="الاسم الأول" autocomplete="given-name"></label>
@@ -1518,16 +2011,30 @@ function renderAccount(){
       </div>
       <div class="account-save-row">
         <button class="btn-primary" type="submit">💾 حفظ</button>
-        <span class="muted">رصيد الألعاب: ${balance()??"—"} · ${S.categories.length} فئة · ${S.questions.length} سؤال</span>
+        <span class="muted">رصيد الألعاب: ${isOwner()?"غير محدود":(balance()??0)} · ${S.categories.length} فئة · ${S.questions.length} سؤال</span>
       </div>
+      <p class="muted account-legal-links">
+        <button type="button" class="link-btn" data-nav="terms">الشروط والأحكام</button> ·
+        <button type="button" class="link-btn" data-nav="privacy">سياسة الخصوصية</button>
+        ${pr.termsVersion?`· وافقت على الإصدار ${esc(pr.termsVersion)}`:""}</p>
     </form>`}
   </section></div>`;
   $$("[data-acct-tab]").forEach(b=>b.onclick=()=>{accountTab=b.dataset.acctTab;renderAccount();});
-  const si=$("#acctSignIn");
-  if(si)si.onclick=async()=>{si.disabled=true;
-    try{await HabwahDB.signIn();toast("تم تسجيل الدخول والمزامنة ☁️");}
-    catch(e){toast("تعذّر تسجيل الدخول — تقدر تعدّل محلياً");}
-    renderAuth();renderAccount();};
+  const si=$("#acctSignIn")||$("#acctSignIn2");
+  if(si)si.onclick=()=>openAuth("signin");
+  const pwForm=$("#passwordForm");
+  if(pwForm)pwForm.onsubmit=async e=>{
+    e.preventDefault();
+    const d=Object.fromEntries(new FormData(pwForm));
+    const err=$("#passwordError");
+    if(String(d.next||"").length<6){err.textContent="كلمة المرور الجديدة لازم تكون 6 أحرف على الأقل";return;}
+    if(d.next!==d.next2){err.textContent="كلمتا المرور غير متطابقتين";return;}
+    const btn=pwForm.querySelector("button[type=submit]");btn.disabled=true;
+    try{
+      await HabwahDB.changePassword(String(d.current||""),String(d.next||""));
+      toast("تم تغيير كلمة المرور ✓");accountTab="profile";renderAccount();
+    }catch(ex){err.textContent=authErrorArabic(ex);btn.disabled=false;}
+  };
   const form=$("#profileForm");
   if(form){
     let pendingAvatar=pr.avatar||"";
@@ -1543,24 +2050,24 @@ function renderAccount(){
           pendingAvatar=c.toDataURL("image/jpeg",.82);
           const av=$(".account-avatar");
           if(av&&av.tagName==="IMG")av.src=pendingAvatar;
-          else renderAccountAvatarPreview(pendingAvatar);
+          else{
+            const wrap=$(".account-avatar-wrap");
+            const imgEl=document.createElement("img");
+            imgEl.className="account-avatar";imgEl.src=pendingAvatar;imgEl.alt="";
+            if(av)av.replaceWith(imgEl);
+          }
           toast("تم اختيار الصورة — اضغط حفظ");};
         img.src=reader.result;};
       reader.readAsDataURL(f);};
-    function renderAccountAvatarPreview(src){
-      const wrap=$(".account-avatar-wrap");if(!wrap)return;
-      const old=$(".account-avatar",wrap);
-      const img=document.createElement("img");
-      img.className="account-avatar";img.src=src;img.alt="";
-      if(old)old.replaceWith(img);}
     form.onsubmit=async e=>{e.preventDefault();
       const f=Object.fromEntries(new FormData(form));
-      S.profile={firstName:(f.firstName||"").trim(),lastName:(f.lastName||"").trim(),
+      S.profile={...S.profile,firstName:(f.firstName||"").trim(),lastName:(f.lastName||"").trim(),
         phone:(f.phone||"").trim(),country:f.country||"+966",avatar:pendingAvatar};
       await save();renderAuth();renderAccount();
       toast("تم حفظ حسابك ✓");};
   }
 }
+
 
 // ── Boot ─────────────────────────────────────────────────────────
 (async function boot(){
