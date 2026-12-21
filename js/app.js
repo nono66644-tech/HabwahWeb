@@ -3,6 +3,10 @@
 "use strict";
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=(s)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// Only http(s) and raster/media data URLs may render as src (blocks
+// javascript:/data:text/html/data:image/svg+xml script carriers).
+const safeURL=(u)=>{const v=String(u||"").trim();
+  return /^(https?:\/\/|data:image\/(png|jpe?g|webp|gif);|data:video\/(mp4|webm);|data:audio\/[a-z0-9.+-]+;)/i.test(v)?v:"";};
 const uid=(p="id")=>p+"-"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const app=$("#app");
 let S=null;                 // persisted state
@@ -74,7 +78,7 @@ const CAT_ART={football:["#0a7a3d","#063f3a"],wala:["#7c3aed","#2b1d6e"],
  nodots:["#65a30d","#365314"],wordtypes:["#0891b2","#164e63"],lista:["#d97706","#451a03"],
  "wala-football":["#0a7a3d","#2b1d6e"],restaurants:["#e63329","#7c2d12"],prophets:["#0d9488","#134e4a"]};
 function catArt(c,cls,light){
-  if(c&&c.image)return `<img class="${cls||""}" src="${esc(c.image)}" alt="">`;
+  if(c&&c.image)return `<img class="${cls||""}" src="${esc(safeURL(c.image))}" alt="">`;
   if(light)return `<span class="cat-art cat-art-light ${cls||""}" aria-hidden="true"><i>${esc(c?c.icon||"❓":"❓")}</i></span>`;
   const pal=(c&&CAT_ART[c.id])||["#4b2bb3","#24165c"];
   return `<span class="cat-art ${cls||""}" style="background:radial-gradient(circle at 78% 18%,#ffffff3d,transparent 42%),linear-gradient(145deg,${pal[0]},${pal[1]})" aria-hidden="true"><i>${esc(c?c.icon||"❓":"❓")}</i></span>`;
@@ -105,16 +109,26 @@ function currentUser(){return (HabwahDB.userInfo)||null;}
 function isOwner(){return !!(HabwahDB.isOwner);}
 function guestTrialUsed(){try{return localStorage.getItem("habwah_guest_trial_used")==="1";}catch(e){return false;}}
 function trialLeft(){
+  if(!S)return 0;
   if(isOwner())return Infinity;
   ensureTrial();
   if(!currentUser()&&guestTrialUsed())return 0;
-  return Math.max(0,Number(S.trial.gamesLeft)||0);
+  return Math.max(0,Number(S.trialGamesLeft)||0);
 }
 function ensureTrial(){
-  if(isOwner())return; // owner state untouched by trial bookkeeping
+  if(!S||isOwner())return; // owner state untouched by trial bookkeeping
   if(!S.trial||typeof S.trial!=="object")S.trial={used:false,gamesLeft:1};
   if(S.trial.gamesLeft===undefined)S.trial.gamesLeft=S.trial.used?0:1;
-  if(!currentUser()&&guestTrialUsed()){S.trial.used=true;S.trial.gamesLeft=0;}
+  // Top-level entitlement fields are authoritative (Firestore rules
+  // diff/validate them); nested copies stay in sync for old clients.
+  if(typeof S.trialGamesLeft!=="number")
+    S.trialGamesLeft=Math.min(1,Math.max(0,Number(S.trial.gamesLeft)||0));
+  if(typeof S.creditGames!=="number")
+    S.creditGames=Math.max(0,Number(S.credit&&S.credit.games)||0);
+  if(!Array.isArray(S.redeemedCodes))S.redeemedCodes=[];
+  if(!currentUser()&&guestTrialUsed())S.trialGamesLeft=0;
+  S.trial.gamesLeft=S.trialGamesLeft;S.trial.used=S.trialGamesLeft<=0;
+  S.credit=S.credit||{games:0};S.credit.games=S.creditGames;
 }
 function trialNoticeHTML(){
   if(isOwner())return "";
@@ -123,7 +137,10 @@ function trialNoticeHTML(){
   if(bal&&bal>0)return `<div class="trial-badge credit" role="status">رصيد الألعاب: ${bal}</div>`;
   return `<div class="trial-badge used" role="status">انتهت اللعبة التجريبية المجانية — فعّل كود لعب للاستمرار</div>`;
 }
-function ensureState(){S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];
+function ensureState(){if(!S)return;S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];
+  // Local activation codes are owner-legacy only. A non-owner/guest
+  // injecting codes into own state/localStorage/import must gain nothing.
+  if(!isOwner()){S.activation.codes=[];S.activation.enabled=false;}
   S.profile=S.profile||{firstName:"",lastName:"",phone:"",country:"+966",avatar:""};
   if(!isOwner())S.credit=S.credit||{games:0};
   ensureTrial();
@@ -158,8 +175,9 @@ function stripDots(t){const m={"ب":"ٮ","ت":"ٮ","ث":"ٮ","ن":"ٮ","ي":"ى"
   return String(t||"").replace(/[بتثنيجخذزشضظغفقؤئة]/g,ch=>m[ch]||ch)
     .replace(/[ًٌٍَُِّْٰ]/g,"");}
 function activeCode(){try{return localStorage.getItem("habwa-active-code")||"";}catch(e){return"";}}
-function codeRec(){ensureState();return S.activation.codes.find(c=>c.code===activeCode());}
-function creditGames(){ensureState();return Math.max(0,Number(S.credit&&S.credit.games)||0);}
+function codeRec(){if(!isOwner())return null;ensureState();
+  return S.activation.codes.find(c=>c.code===activeCode());}
+function creditGames(){if(!S)return 0;ensureState();return Math.max(0,Number(S.creditGames)||0);}
 function balance(){const r=codeRec();const local=r?r.remaining:0;
   const total=creditGames()+local;return total>0?total:(r?0:null);}
 function gateCheck(replay){
@@ -171,6 +189,19 @@ function gateCheck(replay){
     return false;
   }
   if(replay||isOwner())return true;
+  const u=currentUser();
+  if(trialLeft()>0&&u&&(u.providerIds||[]).includes("password")&&!u.emailVerified){
+    openModal(`<h2>📧 أكّد بريدك أولاً</h2>
+    <p class="muted">عشان تبدأ لعبتك التجريبية المجانية، أكّد بريدك الإلكتروني من رسالة التحقق اللي أرسلناها إلى
+    <strong dir="ltr">${esc(u.email||"")}</strong>. إذا ما وصلتك، أعد إرسالها:</p>
+    <div class="row" style="justify-content:center">
+    <button class="btn-primary" id="gateResend">إعادة إرسال رسالة التحقق</button>
+    <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
+    $("#gateResend").onclick=async e=>{e.target.disabled=true;
+      try{await HabwahDB.resendVerification();toast("أرسلنا رسالة تحقق جديدة إلى بريدك 📧");}
+      catch(err){toast(authErrorArabic(err));e.target.disabled=false;}};
+    return false;
+  }
   if(trialLeft()>0)return true;
   if(balance()>0)return true;
   if(!currentUser()){
@@ -183,12 +214,12 @@ function gateCheck(replay){
 function consumeGameCredit(replay){
   if(replay||isOwner())return "owner";
   if(trialLeft()>0){
-    S.trial.gamesLeft=Math.max(0,(Number(S.trial.gamesLeft)||0)-1);
-    S.trial.used=S.trial.gamesLeft<=0;
+    S.trialGamesLeft=Math.max(0,(Number(S.trialGamesLeft)||0)-1);
+    S.trial.gamesLeft=S.trialGamesLeft;S.trial.used=S.trialGamesLeft<=0;
     if(!currentUser()){try{localStorage.setItem("habwah_guest_trial_used","1");}catch(e){}}
     return "trial";
   }
-  if(creditGames()>0){S.credit.games--;return "credit";}
+  if(creditGames()>0){S.creditGames--;S.credit.games=S.creditGames;return "credit";}
   const r=codeRec();
   if(r&&r.remaining>0){r.remaining--;return "code";}
   return "none";
@@ -200,7 +231,8 @@ const HABWAH_PACKAGES=[
 const HABWAH_WHATSAPP="966558400522";
 function packageWhatsAppURL(pkg,gift){
   const user=currentUser();
-  const who=user?("\nالاسم: "+profileName(user)+"\nالبريد: "+(user.email||"—")):"";
+  const clean=v=>String(v||"").replace(/[\u0000-\u001f\u007f]/g," ").slice(0,80);
+  const who=user?("\nالاسم: "+clean(profileName(user))+"\nالبريد: "+clean(user.email||"—")):"";
   const msg=(gift?"السلام عليكم، أبغى أهدي باقة حبوة: ":"السلام عليكم، أبغى أشتري باقة حبوة: ")
     +pkg.name+" بـ"+pkg.price+" ر.س"+who
     +"\nأرسلوا لي تفاصيل الدفع وكود التفعيل، شكراً.";
@@ -246,8 +278,12 @@ function openActivation(msg){
     if(currentUser()){
       try{
         const res=await HabwahDB.redeemSharedCode(code);
-        ensureState();S.credit=S.credit||{games:0};
-        S.credit.games=(Number(S.credit.games)||0)+res.games;
+        ensureState();
+        if(typeof res.creditGames==="number"){S.creditGames=res.creditGames;}
+        else S.creditGames=(Number(S.creditGames)||0)+res.games;
+        if(Array.isArray(res.redeemedCodes))S.redeemedCodes=res.redeemedCodes;
+        else if(!S.redeemedCodes.includes(res.code))S.redeemedCodes.push(res.code);
+        S.credit.games=S.creditGames;
         return done("تم التفعيل بنجاح! أُضيف "+res.games+" لعبة لرصيدك");
       }catch(e){
         if(e&&e.code==="code-used"){btn.disabled=false;btn.textContent="تفعيل";
@@ -258,8 +294,9 @@ function openActivation(msg){
         if(e&&e.code==="permission-denied")console.warn("Shared codes rules not published yet");
       }
     }
-    // 2) Local code in this account's own state (legacy / fallback)
-    const r=S.activation.codes.find(c=>c.code===code);
+    // 2) Local code: owner legacy only (non-owner local codes are a
+    // self-minting loophole and are stripped in ensureState).
+    const r=isOwner()?S.activation.codes.find(c=>c.code===code):null;
     btn.disabled=false;btn.textContent="تفعيل";
     if(!r)return toast(currentUser()
       ?"كود التفعيل غير صحيح"
@@ -293,6 +330,8 @@ function bindUploads(root){
     const input=document.createElement("input");input.type="file";
     input.accept=btn.dataset.kind==="image"?"image/*":btn.dataset.kind==="video"?"video/*":"audio/*";
     input.onchange=()=>{const f=input.files[0];if(!f)return;
+      if(btn.dataset.kind==="image"&&(!/^image\/(png|jpe?g|webp|gif)$/.test(f.type)||f.size>8000000))
+        return toast("اختر صورة PNG/JPG/WebP بحجم أقل من 8MB");
       if(btn.dataset.kind!=="image"&&f.size>700000)
         return toast("الملف كبير للمزامنة السحابية — ارفعه لرابط خارجي والصق الرابط");
       const reader=new FileReader();
@@ -317,9 +356,9 @@ const catById=(id)=>S.categories.find(c=>c.id===id);
 const qsOf=(catId)=>S.questions.filter(q=>q.categoryId===catId);
 function mediaHTML(url,kind,label){
   if(!url)return"";
-  if(kind==="video")return`<video class="media" controls src="${esc(url)}" aria-label="${label}"></video>`;
-  if(kind==="audio")return`<audio controls src="${esc(url)}" aria-label="${label}" style="display:block;margin:.8rem auto"></audio>`;
-  return`<img class="media" src="${esc(url)}" alt="${label}" loading="lazy">`;
+  if(kind==="video")return`<video class="media" controls src="${esc(safeURL(url))}" aria-label="${label}"></video>`;
+  if(kind==="audio")return`<audio controls src="${esc(safeURL(url))}" aria-label="${label}" style="display:block;margin:.8rem auto"></audio>`;
+  return`<img class="media" src="${esc(safeURL(url))}" alt="${label}" loading="lazy">`;
 }
 function qMedia(q,prefix){return mediaHTML(q[prefix+"Image"],"image","صورة")+mediaHTML(q[prefix+"Video"],"video","فيديو")+mediaHTML(q[prefix+"Audio"],"audio","صوت");}
 
@@ -366,7 +405,7 @@ $("#modal").addEventListener("click",e=>{if(e.target.id==="modal")closeModal();}
 function renderReveal(params){
   const name=params.get("name")||"",text=params.get("text")||"";
   app.innerHTML=`<section class="reveal">
-    ${params.get("img")?`<img src="${esc(params.get("img"))}" alt="${esc(name||text)}">`:""}
+    ${params.get("img")?`<img src="${esc(safeURL(params.get("img")))}" alt="${esc(name||text)}">`:""}
     ${mediaHTML(params.get("video"),"video","فيديو")}${mediaHTML(params.get("audio"),"audio","صوت")}
     ${name?`<div class="name">${esc(name)}</div>`:""}
     ${text?`<p class="qtext">${esc(text)}</p>`:""}
@@ -591,8 +630,8 @@ function renderHome(){
 }
 
 // ── Setup ────────────────────────────────────────────────────────
-function startSetup(presetCats,replay){
-  setup={replay:!!replay,gameName:"",cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
+function startSetup(presetCats,replay,replayBoard){
+  setup={replay:!!replay,replayBoard:replayBoard||null,gameName:"",cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
     filter:"الكل",search:"",
     teams:[{name:"الفريق الأول",players:""},{name:"الفريق الثاني",players:""}]};
   nav("setup");
@@ -601,7 +640,7 @@ function setupCatCard(c){
   const sel=setup.cats.includes(c.id),special=catType(c)!=="standard";
   const pickIdx=setup.cats.indexOf(c.id);
   const pickLabel=sel?(pickIdx<3?"الفريق الأول":"الفريق الثاني"):"";
-  return `<button class="setup-cat ${sel?"selected":""}" data-cat="${c.id}" data-name="${esc(c.name)}"
+  return `<button class="setup-cat ${sel?"selected":""}" data-cat="${esc(c.id)}" data-name="${esc(c.name)}"
       aria-pressed="${sel}">
     <span class="setup-cat-img">${catArt(c,"setup-cat-art")}
       ${sel?`<span class="setup-check">✓</span><span class="setup-pick-team ${pickIdx<3?"t1":"t2"}">${pickLabel}</span>`:""}
@@ -702,7 +741,8 @@ function pickQuestions(catId){
 }
 function qById(id){
   if(game&&game.trialQuestions&&game.trialQuestions[id])return game.trialQuestions[id];
-  return S.questions.find(x=>x.id===id);
+  return S.questions.find(x=>x.id===id)
+    ||(window.HABWAH_SEED.questions||[]).find(x=>x.id===id);
 }
 // Trial game: SAME fixed seed questions for every account/device, so
 // a second account gains nothing. Deterministic ids per category.
@@ -731,7 +771,17 @@ function newGame(){
   ensureState();
   const creditKind=consumeGameCredit(setup.replay);
   game.trial=creditKind==="trial";
-  if(game.trial){
+  if(setup.replay&&setup.replayBoard){
+    // Replay = SAME questions as the original game, never fresh ones.
+    setup.cats.forEach(id=>{
+      game.board[id]=(setup.replayBoard[id]||[]).map(c=>({qid:c.qid,points:c.points,used:false}));
+      if(!game.board[id].length){const t=pickTrialQuestions(id);game.board[id]=t.cells;}});
+  }else if(setup.replay){
+    // Legacy history without a stored board: fixed trial questions.
+    game.trialQuestions={};
+    setup.cats.forEach(id=>{const t=pickTrialQuestions(id);
+      game.board[id]=t.cells;Object.assign(game.trialQuestions,t.fixed);});
+  }else if(game.trial){
     game.trialQuestions={};
     setup.cats.forEach(id=>{const t=pickTrialQuestions(id);
       game.board[id]=t.cells;Object.assign(game.trialQuestions,t.fixed);});
@@ -1207,7 +1257,7 @@ function award(teamIndex){
 function finishGame(){
   if(!game)return;game.finished=true;
   const[a,b]=game.teams,winner=a.score===b.score?null:(a.score>b.score?a:b);
-  S.history.unshift({id:game.id,date:game.date,cats:game.cats,
+  S.history.unshift({id:game.id,date:game.date,cats:game.cats,board:game.board,trial:!!game.trial,
     teams:game.teams.map(t=>({name:t.name,score:t.score})),
     winner:winner?winner.name:"تعادل"});
   S.currentGame=null;save();nav("winner");
@@ -1222,10 +1272,10 @@ function renderWinner(){
     <h1>${winner?"فاز "+esc(winner.name)+" 🎉":"تعادل!"}</h1>
     <div class="grid two">${game.teams.map((t,i)=>`
       <article class="card ${i===0?"team-a":"team-b"}"><h2>${winner===t?"👑 ":""}${esc(t.name)}</h2>
-      <p style="font-size:3rem;font-weight:900">${t.score}</p></article>`).join("")}</div>
+      <p class="winner-score">${t.score}</p></article>`).join("")}</div>
     <div class="cta">${fsBtn()}<button class="btn-primary" id="againBtn">🔁 العب مرة ثانية</button>
     <button class="btn-ghost" data-nav="home">الخروج</button></div></section>`;
-  $("#againBtn").onclick=()=>startSetup(game.cats,true);
+  $("#againBtn").onclick=()=>startSetup(game.cats,true,game.board);
 }
 
 // ── History ──────────────────────────────────────────────────────
@@ -1239,10 +1289,10 @@ function renderHistory(){
       return c?`<span title="${esc(c.name)}">${esc(c.icon||"❓")}</span>`:"";}).join(" ")}</div>
       <p>${h.teams.map(t=>esc(t.name)+" <strong>"+t.score+"</strong>").join(" × ")}</p>
       <p class="muted">${new Date(h.date).toLocaleString("ar")} · الفائز: ${esc(h.winner)}</p>
-      <button data-replay="${h.id}">🔁 إعادة لعب</button></article>`).join("")||'<p class="muted">لا ألعاب سابقة بعد</p>'}</div>`;
+      <button data-replay="${esc(h.id)}">🔁 إعادة لعب</button></article>`).join("")||'<p class="muted">لا ألعاب سابقة بعد</p>'}</div>`;
   const r=$("#resumeBtn");if(r)r.onclick=()=>{game=S.currentGame;nav("board");};
   $$("[data-replay]").forEach(b=>b.onclick=()=>{const h=S.history.find(x=>x.id===b.dataset.replay);
-    startSetup(h.cats.filter(id=>catById(id)),true);});
+    startSetup(h.cats.filter(id=>catById(id)),true,h.board||null);});
 }
 
 // ── Admin ────────────────────────────────────────────────────────
@@ -1303,8 +1353,8 @@ function adminQuestions(){
       <td>${esc(q.text)}${q.name?`<br><span class="muted">QR: ${esc(q.name)}</span>`:""}</td>
       <td>${esc(q.answer)}</td>
       <td>${[q.qImage&&"🖼️",q.qVideo&&"🎬",q.qAudio&&"🔊",q.aImage&&"🖼️✓"].filter(Boolean).join(" ")||"—"}</td>
-      <td><div class="row"><button data-edit-q="${q.id}">✏️</button>
-      ${isWalaQuestion(q)?`<button data-qr-q="${q.id}">📱 QR</button>`:""}<button data-del-q="${q.id}">🗑️</button></div></td></tr>`).join("")}
+      <td><div class="row"><button data-edit-q="${esc(q.id)}">✏️</button>
+      ${isWalaQuestion(q)?`<button data-qr-q="${esc(q.id)}">📱 QR</button>`:""}<button data-del-q="${esc(q.id)}">🗑️</button></div></td></tr>`).join("")}
     </tbody></table>${list.length>300?'<p class="muted">يعرض أول 300 — استخدم البحث/التصفية</p>':""}</section>`;
   $("#adminCat").onchange=e=>{adminCat=e.target.value;adminQuestions();};
   $("#adminSearch").oninput=e=>{adminSearch=e.target.value;
@@ -1342,7 +1392,7 @@ function adminCategories(){
     <div class="body"><strong>${esc(c.icon||"")} ${esc(c.name)}</strong><br>
     <span class="muted">${qsOf(c.id).length} سؤال</span>
     <div class="row" style="justify-content:center;margin-top:.6rem">
-      <button data-cat-qs="${c.id}">الأسئلة</button><button data-del-cat="${c.id}">🗑️ حذف</button></div>
+      <button data-cat-qs="${esc(c.id)}">الأسئلة</button><button data-del-cat="${esc(c.id)}">🗑️ حذف</button></div>
     </div></article>`).join("")}</div>`;
   $("#catForm").onsubmit=async e=>{e.preventDefault();
     const f=Object.fromEntries(new FormData(e.target));f.id=uid("cat");
@@ -1445,9 +1495,10 @@ function adminAI(){
     const{added,skipped}=await importRows(rows);toast(`حُفظ ${added} سؤالاً (${skipped} مكرر)`);};
 }
 function genCode(){
-  const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 32 symbols, no look-alikes
+  const buf=new Uint32Array(12);crypto.getRandomValues(buf);
   let out="HABWA-";
-  for(let i=0;i<8;i++)out+=chars[Math.floor(Math.random()*chars.length)];
+  for(let i=0;i<12;i++)out+=chars[buf[i]%chars.length]; // 60 bits entropy
   return out;
 }
 function codeDate(v){
@@ -1479,7 +1530,7 @@ function adminCodes(){
   <form id="sharedCodeForm"><div class="grid two">
     <label>الباقة<select name="games">${HABWAH_PACKAGES.map(x=>
       `<option value="${x.games}">${esc(x.name)} — ${x.price} ر.س</option>`).join("")}</select></label>
-    <label>الكود (اتركه فاضياً للتوليد التلقائي)<input name="code" placeholder="HABWA-XXXXXXXX" autocomplete="off"></label></div>
+    <label>الكود (اتركه فاضياً للتوليد التلقائي)<input name="code" placeholder="HABWA-XXXXXXXXXXXX" autocomplete="off"></label></div>
     <button class="btn-primary" style="margin-top:1rem">➕ توليد كود تفعيل</button></form>
   <div id="sharedCodesList" style="margin-top:1rem"><p class="muted">جارٍ تحميل الأكواد المشتركة…</p></div>
   </section>
@@ -1529,7 +1580,7 @@ function adminCodes(){
   $("#sharedCodeForm").onsubmit=async e=>{e.preventDefault();
     const f=Object.fromEntries(new FormData(e.target));
     const code=(f.code||"").trim().toUpperCase()||genCode();
-    if(code.length<4)return toast("الكود قصير جداً");
+    if(!/^[A-Z0-9-]{10,32}$/.test(code))return toast("الكود لازم يكون 10 أحرف/أرقام على الأقل");
     try{
       await HabwahDB.createSharedCode(code,+f.games||1);
       toast("تم توليد الكود: "+code);
@@ -1590,7 +1641,12 @@ function adminCloud(){
     a.download="habwah-backup.json";a.click();URL.revokeObjectURL(a.href);};
   $("#importFile").onchange=async e=>{try{const data=JSON.parse(await e.target.files[0].text());
       if(!Array.isArray(data.categories)||!Array.isArray(data.questions))throw new Error("صيغة غير صحيحة");
-      S=data;HabwahDB.state=S;await save();toast("تم استيراد النسخة الاحتياطية");renderAdmin();
+      if(!isOwner()){ // imported backup must never mint trial/credit/codes
+        ensureState();
+        data.trialGamesLeft=S.trialGamesLeft;data.creditGames=S.creditGames;
+        data.redeemedCodes=S.redeemedCodes;data.trial=S.trial;data.credit=S.credit;
+        data.activation={enabled:false,codes:[]};}
+      S=data;HabwahDB.state=S;ensureState();await save();toast("تم استيراد النسخة الاحتياطية");renderAdmin();
     }catch(err){toast("فشل الاستيراد: "+err.message);}};
   $("#resetBtn").onclick=async()=>{if(!confirm("استبدال كل البيانات بالتجريبية؟"))return;
     S=await HabwahDB.reset().then(()=>HabwahDB.state);toast("تمت الإعادة");renderAdmin();};
@@ -1611,7 +1667,7 @@ function profileName(user){
   return edited||(user&&(user.displayName||user.email||user.phoneNumber))||"ضيف حبوة";
 }
 function avatarHTML(user,cls){
-  ensureState();const src=(S.profile&&S.profile.avatar)||(user&&user.photoURL)||"";
+  ensureState();const src=safeURL((S.profile&&S.profile.avatar)||(user&&user.photoURL)||"");
   if(src)return `<img class="${cls||"hdr-avatar"}" src="${esc(src)}" alt="">`;
   return `<span class="${cls||"hdr-avatar"} hdr-avatar-fallback" aria-hidden="true">👤</span>`;
 }
@@ -2047,6 +2103,8 @@ function renderAccount(){
     $("#avatarBtn").onclick=()=>$("#avatarFile").click();
     $("#avatarFile").onchange=e=>{
       const f=e.target.files[0];if(!f)return;
+      if(!/^image\/(png|jpe?g|webp|gif)$/.test(f.type)||f.size>8000000)
+        return toast("اختر صورة PNG/JPG/WebP بحجم أقل من 8MB");
       const reader=new FileReader();
       reader.onload=()=>{const img=new Image();
         img.onload=()=>{const c=document.createElement("canvas");

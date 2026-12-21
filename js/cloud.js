@@ -47,11 +47,16 @@ function profileFromUser(user,extra){
     termsAcceptedAt:(extra&&extra.termsAcceptedAt)||""};
 }
 function seedState(user,extra){
-  return {categories:clone(window.HABWAH_SEED.categories),
+  const base={categories:clone(window.HABWAH_SEED.categories),
     questions:clone(window.HABWAH_SEED.questions),history:[],currentGame:null,
     profile:profileFromUser(user,extra),
     activation:{enabled:false,codes:[]},played:[],reports:[],
     trial:{used:false,gamesLeft:1}};
+  // Top-level entitlement fields (rules-validated) for non-owners.
+  // Owner legacy doc shape is left exactly as before.
+  if(!isOwnerUser(user))Object.assign(base,
+    {trialGamesLeft:1,creditGames:0,redeemedCodes:[]});
+  return base;
 }
 function validState(s){return s&&Array.isArray(s.categories)&&Array.isArray(s.questions);}
 function normalize(s){const out=clone(s);out.history=out.history||[];
@@ -352,6 +357,10 @@ const FirebaseAdapter={
   _codeRef(code){return this._sdk.fsMod.doc(this._db,CODES_COLLECTION,String(code).trim());},
   async createSharedCode(code,games){
     if(!this.isOwner)throw Object.assign(new Error("owner-only"),{code:"owner-only"});
+    if(!/^[A-Z0-9-]{10,32}$/.test(String(code).trim()))
+      throw Object.assign(new Error("code-too-short"),{code:"code-too-short"});
+    if(![1,5,10].includes(Number(games)))
+      throw Object.assign(new Error("bad-package"),{code:"bad-package"});
     await this._init();
     const ref=this._codeRef(code);
     const snap=await this._sdk.fsMod.getDoc(ref);
@@ -385,13 +394,17 @@ const FirebaseAdapter={
     return true;
   },
   // Redeem exactly one shared code doc (get by code, never list).
-  // Transaction makes double-redeem impossible.
+  // ONE transaction updates the code AND the buyer's entitlement
+  // fields, so a code can never burn without credit (or vice versa)
+  // and double-redeem is impossible. Firestore rules validate the
+  // credit increase against this code via getAfter().
   async redeemSharedCode(code){
     if(!this.user)throw Object.assign(new Error("not-signed-in"),{code:"not-signed-in"});
     await this._init();
     const {fsMod}=this._sdk;
-    const ref=this._codeRef(code);
-    let games=0;
+    const clean=String(code).trim();
+    const ref=this._codeRef(clean);
+    let games=0,newCredit=null,newRedeemed=null;
     await fsMod.runTransaction(this._db,async(tx)=>{
       const snap=await tx.get(ref);
       if(!snap.exists())throw Object.assign(new Error("code-not-found"),{code:"code-not-found"});
@@ -399,10 +412,34 @@ const FirebaseAdapter={
       if(data.status==="redeemed")throw Object.assign(new Error("code-used"),{code:"code-used"});
       if(data.status!=="unused")throw Object.assign(new Error("code-disabled"),{code:"code-disabled"});
       games=Number(data.games)||1;
+      if(this.isOwner){
+        tx.update(ref,{status:"redeemed",redeemedBy:this.user.uid,
+          redeemedEmail:this.user.email||"",redeemedAt:fsMod.serverTimestamp()});
+        return;
+      }
+      const userRef=this._stateRef(this.user);
+      const userSnap=await tx.get(userRef);
+      if(!userSnap.exists())
+        throw Object.assign(new Error("state-not-ready"),{code:"state-not-ready"});
+      const st=userSnap.data();
+      const redeemed=Array.isArray(st.redeemedCodes)?st.redeemedCodes:[];
+      if(redeemed.includes(clean))
+        throw Object.assign(new Error("code-used"),{code:"code-used"});
+      const oldCredit=typeof st.creditGames==="number"?st.creditGames
+        :Math.max(0,Number(st.credit&&st.credit.games)||0);
+      const trial=typeof st.trialGamesLeft==="number"?st.trialGamesLeft
+        :Math.min(1,Math.max(0,Number(st.trial&&st.trial.gamesLeft)||0));
+      newCredit=oldCredit+games;
+      newRedeemed=[...redeemed,clean];
       tx.update(ref,{status:"redeemed",redeemedBy:this.user.uid,
         redeemedEmail:this.user.email||"",redeemedAt:fsMod.serverTimestamp()});
+      tx.update(userRef,{creditGames:newCredit,trialGamesLeft:trial,
+        redeemedCodes:newRedeemed,
+        credit:{games:newCredit},trial:{used:trial<=0,gamesLeft:trial},
+        activation:{enabled:false,codes:[]},
+        updatedAt:fsMod.serverTimestamp(),updatedBy:this.user.uid});
     });
-    return {code:String(code).trim(),games};
+    return {code:clean,games,creditGames:newCredit,redeemedCodes:newRedeemed};
   },
   async signOut(){
     if(!this._sdk){
@@ -442,9 +479,18 @@ window.HabwahDB={
     return this.state;},
   async save(){return this.adapter.save(this.state);},
   async reset(){
-    const profile=this.state&&this.state.profile;
+    const prev=this.state||{};
+    const profile=prev.profile;
     this.state=seedState(this.adapter.user);
     if(profile)this.state.profile=profile;
+    if(!this.isOwner){ // reset must never restore trial/credit
+      this.state.trialGamesLeft=typeof prev.trialGamesLeft==="number"
+        ?prev.trialGamesLeft:Math.min(1,Number(prev.trial&&prev.trial.gamesLeft)||0);
+      this.state.creditGames=typeof prev.creditGames==="number"
+        ?prev.creditGames:Math.max(0,Number(prev.credit&&prev.credit.games)||0);
+      this.state.redeemedCodes=Array.isArray(prev.redeemedCodes)?prev.redeemedCodes:[];
+      this.state.trial={used:this.state.trialGamesLeft<=0,gamesLeft:this.state.trialGamesLeft};
+      this.state.credit={games:this.state.creditGames};}
     return this.save();},
   async signIn(extra){return this.adapter.signIn(extra);},
   async registerEmail(data){return this.adapter.registerEmail(data);},
