@@ -4,27 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>حبوة | لعبة مسابقات</title>
-<meta name="description" content="حبوة — لعبة مسابقات عربية لفريقين، 6 فئات و36 سؤالاً، لوحة تحكم وQR ووضع تلفزيون.">
+<meta name="description" content="حبوة — لعبة مسابقات عربية لفريقين، 6 فئات و36 سؤالاً، لوحة تحكم ووضع تلفزيون.">
 <link rel="icon" type="image/png" href="assets/favicon-192.png">
 <link rel="apple-touch-icon" href="assets/icon-512.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="topbar">
-  <button id="menuBtn" class="menu-btn" aria-label="القائمة" aria-expanded="false">☰</button>
-  <button class="brand" data-nav="home" aria-label="حبوة الرئيسية"><img class="brand-logo" src="assets/logo-orange.png" alt="حبوة"><span>حبوة<small>HABWAH</small></span></button>
+  <div class="topbar-start">
+    <button id="menuBtn" class="menu-btn" aria-label="القائمة" aria-expanded="false">☰</button>
+    <button class="brand" data-nav="home" aria-label="حبوة الرئيسية"><img class="brand-logo" src="assets/logo-orange.png" alt="حبوة"></button>
+    <nav class="sj-nav" aria-label="التنقل الرئيسي">
+      <button data-nav="home">العب</button>
+      <a href="https://wa.me/966558400522" target="_blank" rel="noreferrer">تواصل معنا</a>
+      <button data-nav="history">ألعابي</button>
+    </nav>
+  </div>
   <nav id="mainMenu" class="main-menu hidden" aria-label="القائمة الرئيسية">
     <button data-nav="home">العب</button>
     <button data-nav="history">ألعابي</button>
+    <button data-nav="account">حسابي</button>
     <button data-nav="admin">لوحة التحكم</button>
     <button id="tvBtn">وضع التلفزيون</button>
-    <button id="profileBtn">الملف الشخصي</button>
     <a class="menu-link" href="https://wa.me/966558400522" target="_blank" rel="noreferrer">تواصل معنا</a>
     <button id="themeBtn" title="المظهر">🌙 المظهر</button>
   </nav>
-  <span class="cloud-badge" id="cloudBadge" title="طبقة البيانات">☁️ Firebase</span>
-  <span id="authStatus" class="muted"></span>
-  <button id="authBtn" type="button">تسجيل الدخول</button>
+  <div class="topbar-left">
+    <button id="sarBtn" class="sar-circle" title="العملة: ريال سعودي" aria-label="العملة ريال سعودي">SAR</button>
+    <button id="giftBtn" class="gift-pill"><span aria-hidden="true">🎁</span> قسم الهدايا</button>
+    <button id="buyBtn" class="buy-pill">اشتر لعبة جديدة<span class="buy-plus" aria-hidden="true">+</span></button>
+    <span class="cloud-badge" id="cloudBadge" title="طبقة البيانات">☁️ Firebase</span>
+    <div id="authArea" class="auth-area"></div>
+  </div>
 </header>
 <main id="app" tabindex="-1"></main>
 <div id="toast" role="status" aria-live="polite"></div>

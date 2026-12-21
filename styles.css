@@ -972,3 +972,325 @@ body.tv .sj2-lives-label{font-size:1.65rem}
 body.tv .sj2-score-pill button{width:44px;height:44px;font-size:1.6rem}
 body.tv .sj2-pts{font-size:1.9rem}
 body.tv .sj2-life{width:56px;height:56px;font-size:1.5rem}
+
+/* ── Board/question polish vs user reference screenshot ──────────
+   Centered game name, compact fullscreen icon, wider category
+   cards with single-line name bar, roomier bottom team areas,
+   score order − | pts | + visually, toast clear of lifelines. */
+/* Top bar: true 3-column grid so the game name is screen-centered */
+.sj2-top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  grid-template-areas:"start name controls";align-items:center;gap:.6rem}
+.sj2-top-start{grid-area:start;justify-self:start}
+.sj2-game-name{grid-area:name;justify-self:center;max-width:34vw}
+.sj2-controls{grid-area:controls;justify-self:end;margin-inline-start:0}
+.sj2-controls .fs-btn.fs-compact{width:34px;height:34px;border-radius:50%;
+  padding:0;display:grid;place-items:center;font-size:1rem;line-height:1;flex:0 0 auto}
+/* Category card wider, artwork larger, name on one line */
+.sj2 .sj-unit{grid-template-columns:.98fr 1.08fr .98fr}
+.sj2 .sj-cat-name{white-space:nowrap;text-overflow:ellipsis;min-height:2.05rem;
+  display:flex;align-items:center;justify-content:center}
+.sj2-life{background:#383838;background:color-mix(in srgb,var(--life,#888) 22%,#2b2b2b)}
+.sj2 .sj-cat-name.long{font-size:clamp(.72rem,2.1dvh,1rem)}
+.sj2 .sj-cat .cat-art-light i{font-size:clamp(2.9rem,11dvh,4.6rem)}
+/* Score order: − on the left, score center, + on the right */
+.sj2-score-pill{direction:ltr}
+.scorebar .score-ctrl{display:inline-flex;direction:ltr;align-items:center;gap:.55rem;flex:0 0 auto}
+.scorebar .score button{width:29px;height:29px;border-radius:50%;padding:0;flex:0 0 auto;
+  display:grid;place-items:center;line-height:1;font-weight:900;font-size:1.05rem;
+  background:linear-gradient(135deg,#ff7a1a,#ff8f1f);color:#fff;border:0}
+.scorebar .score .pts{min-width:2.2ch;text-align:center}
+/* Toast in game: small pill under the top bar, never over the
+   lifelines / score / bottom team areas */
+body.game-mode #toast{top:calc(env(safe-area-inset-top,0px) + .45rem);bottom:auto;
+  left:55.6%;transform:translateX(-50%) translateY(-10px);z-index:60;
+  background:rgba(22,22,22,.95);color:#fff;border:1.5px solid #ff7a1a;
+  padding:.42rem .95rem;font-size:.86rem;font-weight:700;line-height:1.3;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-width:min(35vw,340px);box-shadow:0 10px 28px rgba(0,0,0,.45)}
+body.game-mode #toast.show{transform:translateX(-50%) translateY(0)}
+/* Landscape phones 844×390 / 915×412: slimmer top, bigger bottom */
+@media(orientation:landscape) and (max-height:600px){
+  .sj-wrap.sj2{gap:.3rem;padding:.24rem .42rem .36rem}
+  .sj2-logo{height:26px}
+  .sj2-top{gap:.45rem}
+  .sj2-turn-pill{font-size:.84rem;padding:.3rem .8rem}
+  .sj2-game-name{font-size:1.06rem}
+  .sj2-controls{gap:.08rem}
+  .sj2-controls button{font-size:.8rem;padding:.26rem .34rem}
+  .sj2-controls .fs-btn.fs-compact{width:30px;height:30px;font-size:.92rem}
+  .sj2 .sj-board{gap:.34rem .46rem}
+  .sj2 .sj-unit{gap:.24rem}.sj2 .sj-unit-cells{gap:.24rem}
+  .sj2 .sj-cell{font-size:clamp(1.05rem,4.4dvh,1.5rem)}
+  .sj2 .sj-cat .cat-art-light i{font-size:clamp(2.6rem,11dvh,3.8rem);padding-bottom:1.35rem}
+  .sj2 .sj-cat-name{font-size:min(.88rem,1.5vw);padding:.26rem .12rem;line-height:1.2}
+  .sj2-teams{gap:1rem;padding-top:.08rem}
+  .sj2-team{gap:.44rem}
+  .sj2-team-row{gap:.72rem}
+  .sj2-team-pill{flex-basis:44%;min-width:118px;font-size:1.02rem;padding:.42rem .85rem}
+  .sj2-lives-label{font-size:1.1rem}
+  .sj2-score-pill{gap:.78rem;padding:.26rem .48rem}
+  .sj2-score-pill button{width:30px;height:30px;font-size:1.15rem}
+  .sj2-pts{font-size:1.24rem}
+  .sj2-life-icons{gap:.5rem}
+  .sj2-life{width:38px;height:38px;font-size:1.06rem;border-width:2px}
+  body.game-mode #toast{top:calc(env(safe-area-inset-top,0px) + .4rem);
+    font-size:.84rem;padding:.4rem .9rem;max-width:min(35vw,330px)}
+  .sj2 .sj-cat-name{min-height:1.5rem}
+  .sj2 .sj-cat-name.long{font-size:min(.78rem,1.26vw)}
+  /* Question top bar: same compact controls, label stays centered */
+  .q-topbar{gap:.45rem}
+  .q-topbar .sj2-turn-pill{font-size:.8rem;padding:.28rem .7rem}
+  .q-topbar #reportBtn{padding:.26rem .3rem;font-size:.92rem}
+}
+/* Portrait: keep two-row top bar, allow category names to wrap */
+@media(orientation:portrait){
+  .sj2-top{grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"start controls" "name name";gap:.4rem}
+  .sj2-game-name{max-width:92vw}
+  .sj2-turn-pill{font-size:.72rem;padding:.28rem .55rem;gap:.3rem}
+  .sj2-controls{gap:.15rem}
+  .sj2-controls button{font-size:0;padding:.3rem .34rem}
+  .sj2-controls .sj2-ico{font-size:1rem}
+  .sj2-controls .fs-btn.fs-compact{width:28px;height:28px;font-size:.85rem;padding:0}
+  .sj2 .sj-cat-name.long{font-size:.62rem}
+  .sj2 .sj-cat .cat-art-light i{font-size:2.4rem;padding-bottom:1.7rem}
+  .sj2 .sj-cat-name{white-space:normal;min-height:0}
+  body.game-mode #toast{top:calc(env(safe-area-inset-top,0px) + 3rem);left:50%;
+    max-width:88vw}
+}
+
+/* ── Header + account + question/answer frame (reference layout) ── */
+/* White top bar: logo+nav right, buy/gifts/account left */
+.topbar{justify-content:space-between;gap:.7rem;overflow:visible;position:sticky}
+.topbar-start{display:flex;align-items:center;gap:1.1rem;min-width:0}
+.sj-nav{display:flex;align-items:center;gap:1.4rem}
+.sj-nav button,.sj-nav a{background:none;color:#111;font-weight:900;font-size:1.12rem;
+  padding:.3rem .1rem;text-decoration:none;white-space:nowrap}
+.sj-nav button:hover,.sj-nav a:hover{color:#e63329;filter:none;transform:none}
+.topbar-left{display:flex;align-items:center;gap:.55rem;margin-inline-start:auto;min-width:0}
+.sar-circle{width:44px;height:44px;border-radius:50%;flex:0 0 auto;padding:0;
+  background:#ff7a1a;color:#fff;border:2px solid #ffd9ad;font-weight:900;font-size:.72rem;
+  display:grid;place-items:center}
+.gift-pill{background:#ffc21c;color:#5a3d00;font-weight:900;border-radius:999px;
+  padding:.62rem 1.15rem;white-space:nowrap;font-size:.98rem}
+.buy-pill{position:relative;background:#f2541b;color:#fff;font-weight:900;border-radius:999px;
+  padding:.62rem 1.15rem;white-space:nowrap;font-size:.98rem}
+.buy-plus{position:absolute;top:-9px;inset-inline-end:-4px;width:22px;height:22px;border-radius:50%;
+  background:#159947;color:#fff;display:grid;place-items:center;font-size:1rem;line-height:1;
+  border:2px solid #fff}
+.cloud-badge{font-size:.72rem;padding:.22rem .5rem}
+.auth-area{flex:0 0 auto}
+.hdr-signin{display:flex;align-items:center;gap:.45rem}
+.hdr-signin-btn{background:none;color:#111;font-weight:900;font-size:1rem;padding:.35rem .15rem;white-space:nowrap}
+.hdr-signin-btn:hover{color:#e63329;filter:none;transform:none}
+.hdr-signin-sep{color:#111;font-weight:900}
+.hdr-sync-note{color:#888;font-size:.75rem}
+.hdr-account{position:relative}
+.hdr-account-btn{display:flex;align-items:center;gap:.55rem;background:none;color:#111;
+  font-weight:800;font-size:1rem;padding:.25rem .3rem;max-width:220px}
+.hdr-account-btn:hover{filter:none;transform:none}
+.hdr-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hdr-avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;flex:0 0 auto;
+  background:#e8eef7;display:grid;place-items:center;font-size:1.3rem}
+.account-menu{position:absolute;top:calc(100% + 10px);inset-inline-end:0;z-index:45;min-width:230px;
+  background:#fff;border-radius:20px;box-shadow:0 22px 50px rgba(0,0,0,.25);padding:.7rem .9rem}
+.account-menu.hidden{display:none}
+.account-menu:before{content:"";position:absolute;top:-8px;inset-inline-end:34px;width:16px;height:16px;
+  background:#fff;transform:rotate(45deg);border-radius:3px}
+.account-menu button{display:block;width:100%;background:none;color:#111;text-align:start;
+  font-weight:700;font-size:1.12rem;padding:.75rem .4rem;border-radius:10px;
+  border-bottom:1px solid #f3c6c6}
+.account-menu button:last-child{border-bottom:0}
+.account-menu button:hover{background:#fff1e8;filter:none;transform:none}
+.main-menu{inset-inline-start:.6rem}
+@media(max-width:1100px){.cloud-badge{display:none}}
+@media(max-width:900px){
+  .sj-nav{display:none}
+  .buy-pill{padding:.5rem .8rem;font-size:.88rem}
+  .sar-circle{width:38px;height:38px}
+  .hdr-name{max-width:90px}
+  .hdr-signin-btn{font-size:.88rem}
+}
+@media(max-width:700px){.gift-pill{display:none}}
+@media(max-width:520px){
+  .buy-pill{display:none}
+  .hdr-name{display:none}
+  .brand-logo{height:36px}
+  .topbar{gap:.4rem;padding-inline:.5rem}
+}
+/* Back button + page head */
+.page-head{display:flex;align-items:center;gap:.8rem}
+.page-head .section-title{margin:.8rem 0}
+.back-btn{background:#ffffff14;border:1px solid #ffffff33;color:inherit;font-weight:900;
+  border-radius:999px;padding:.45rem 1rem;white-space:nowrap}
+.setup-head .back-btn{background:#123f3a;color:#fff}
+/* حسابي page */
+main:has(.account-page){max-width:1180px}
+.account-page{padding:.4rem 0 3rem}
+.account-card{background:#fff;color:#151515;border-radius:26px;padding:2rem 2.2rem;
+  box-shadow:0 22px 54px rgba(0,0,0,.22);min-height:60dvh}
+.account-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.account-head h1{color:#b3001b;font-size:2.6rem;font-weight:900;margin:.1rem 0 1rem}
+.account-tabs{display:flex;background:#e3e8f2;border-radius:999px;padding:4px}
+.account-tabs button{background:none;color:#222;font-weight:800;font-size:1.05rem;
+  padding:.65rem 1.5rem;border-radius:999px;white-space:nowrap}
+.account-tabs button.active{background:#1c1c1c;color:#fff}
+.account-tabs button:hover{filter:none;transform:none}
+.account-signin-note{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;
+  background:#fff7ef;border:1px solid #f3e7da;border-radius:16px;padding:1rem 1.2rem;margin:1rem 0}
+.account-signin-note p{margin:0;flex:1;color:#555}
+.account-form{display:grid;grid-template-columns:260px minmax(0,1fr);gap:2.2rem;margin-top:2.2rem;align-items:start}
+.account-avatar-wrap{display:grid;justify-items:center;gap:.55rem;position:relative;text-align:center}
+.account-avatar{width:190px;height:190px;border-radius:50%;object-fit:cover;background:#e8eef7;
+  display:grid;place-items:center;font-size:6rem;box-shadow:0 16px 38px rgba(0,0,0,.16)}
+.avatar-cam{position:absolute;top:138px;inset-inline-start:calc(50% - 108px);width:46px;height:46px;
+  border-radius:14px;background:#fff;box-shadow:0 8px 22px rgba(0,0,0,.22);font-size:1.25rem;
+  display:grid;place-items:center;padding:0}
+.account-display-name{font-size:1.35rem}
+.account-fields{display:grid;grid-template-columns:1fr 1fr;gap:1.3rem 1.6rem}
+.account-fields label{color:#333;font-weight:800;display:grid;gap:.45rem}
+.account-fields input,.account-fields select{background:#fff;color:#111;border:1.5px solid #d8dde8;
+  border-radius:14px;padding:.95rem 1.1rem;font-size:1.08rem;width:100%}
+.account-save-row{grid-column:1/-1;display:flex;align-items:center;gap:1.2rem;flex-wrap:wrap}
+.account-save-row .muted{color:#888}
+.account-password{max-width:640px;margin:2.4rem auto;text-align:center;font-size:1.12rem;line-height:1.9;color:#444}
+.account-google-link{display:inline-block;text-decoration:none;margin-top:1rem}
+@media(max-width:760px){
+  .account-card{padding:1.4rem 1.1rem}
+  .account-head h1{font-size:2rem}
+  .account-form{grid-template-columns:1fr;gap:1.4rem}
+  .account-fields{grid-template-columns:1fr}
+  .account-avatar{width:150px;height:150px;font-size:4.6rem}
+  .avatar-cam{top:104px;inset-inline-start:calc(50% - 88px)}
+  .account-tabs button{padding:.55rem 1rem;font-size:.94rem}
+}
+/* VAR reports in admin */
+.var-report{border:1px solid #ffffff26;border-radius:14px;padding:1rem;margin:.8rem 0;text-align:start}
+.var-report p{margin:.35rem 0}
+/* Question / answer: orange frame + right team sidebar */
+.sj-qpage{display:flex;flex-direction:column;gap:.55rem;height:calc(100dvh - .6rem);min-height:0;color:#fff}
+.sj-q-main{flex:1 1 auto;min-height:0;display:grid;direction:ltr;
+  grid-template-columns:minmax(0,1fr) minmax(230px,25%);gap:1rem;padding:.55rem .2rem .7rem}
+.sj-q-main>*{direction:rtl}
+.sj-q-frame{position:relative;border:3px solid #ff7a1a;border-radius:34px;background:#2e2e2e;
+  display:flex;flex-direction:column;min-height:0;padding:2.1rem 2rem 2.5rem}
+.sj-var-pill{position:absolute;top:-24px;left:2.2rem;z-index:3;background:#8a8a8a;color:#fff;
+  font-weight:900;font-size:1.15rem;letter-spacing:.04em;padding:.55rem 1.3rem;border-radius:14px}
+.sj-var-pill:hover{background:#9a9a9a;filter:none;transform:none}
+.sj-timer-pill{position:absolute;top:-27px;left:50%;transform:translateX(-50%);z-index:3;
+  display:flex;align-items:center;gap:1.5rem;background:#1d1830;color:#fff;border-radius:999px;
+  padding:.5rem 1.7rem;font-size:1.55rem;font-weight:800;font-variant-numeric:tabular-nums;
+  min-width:min(340px,52vw);justify-content:space-between}
+.sj-timer-pill button{background:none;color:#fff;font-size:1.25rem;padding:.1rem .3rem;line-height:1}
+.sj-timer-pill button:hover{filter:none;transform:none;color:#ffb37a}
+.sj-points-pill{position:absolute;top:-22px;right:2.4rem;z-index:3;background:#111;color:#fff;
+  font-weight:900;font-size:1.05rem;padding:.5rem 1.15rem;border-radius:13px;white-space:nowrap}
+.sj-q-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:.5rem;text-align:center;overflow:hidden;width:100%}
+.sj-q-body .sj-q-text{font-size:clamp(1.7rem,4.6dvh,2.9rem);font-weight:900;line-height:1.45;
+  margin:.2rem auto;max-width:980px}
+.sj-q-body .media{max-width:min(680px,92%);max-height:52dvh;margin:.3rem auto;border-radius:6px}
+.sj-q-body .wala-card{width:100%}
+.sj-cat-pill{position:absolute;bottom:-24px;right:2.2rem;z-index:3;background:#ff7a1a;color:#fff;
+  font-weight:900;font-size:1.2rem;padding:.62rem 1.7rem;border-radius:14px;white-space:nowrap;
+  max-width:46%;overflow:hidden;text-overflow:ellipsis}
+.sj-answer-pill{position:absolute;bottom:-24px;left:2.2rem;z-index:3;background:#159947;color:#fff;
+  font-weight:900;font-size:1.25rem;padding:.62rem 2rem;border-radius:999px;white-space:nowrap}
+.sj-answer-pill:hover{background:#1ab856;filter:none;transform:none}
+.sj-backq-pill{position:absolute;bottom:-24px;right:2.2rem;z-index:3;background:#ff7a1a;color:#fff;
+  font-weight:900;font-size:1.2rem;padding:.62rem 1.7rem;border-radius:999px;white-space:nowrap}
+.sj-backq-pill:hover{background:#ff8a2a;filter:none;transform:none}
+.sj-answer-name{font-size:1.7rem;font-weight:900;margin:.2rem}
+.sj-award-title{font-size:2.1rem;margin:.2rem}
+.sj-award-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem;width:min(680px,100%)}
+.sj-award-team{background:#3a3a3a;color:#fff;border:2px solid #8a8a8a;border-radius:20px;
+  font-size:1.6rem;font-weight:900;padding:1.6rem 1rem;display:grid;gap:.4rem}
+.sj-award-team span{font-size:1rem;color:#cfcfcf;font-weight:700}
+.sj-award-team.cur{border-color:#ff7a1a;color:#ffb37a}
+.sj-award-team:hover{background:#454545;filter:none}
+.sj-award-none{background:none;color:#cfcfcf;border:1.5px solid #8a8a8a;border-radius:999px;
+  padding:.6rem 2rem;font-weight:800}
+/* Sidebar teams */
+.sj-q-side{display:flex;flex-direction:column;gap:1.15rem;min-height:0;overflow:hidden}
+.sj-q-team{display:grid;gap:.55rem}
+.sj-q-team-name{border:2px solid #8a8a8a;color:#d8d8d8;border-radius:999px;text-align:center;
+  font-weight:800;font-size:1.18rem;padding:.5rem 1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sj-q-team.cur .sj-q-team-name{border-color:#ff7a1a;color:#ff8a2a}
+.sj-q-score{background:#8a8a8a;color:#fff;border-radius:999px;text-align:center;font-weight:900;
+  font-size:1.35rem;padding:.42rem 1rem;font-variant-numeric:tabular-nums}
+.sj-q-team.cur .sj-q-score{background:#ff7a1a}
+.sj-q-lives{display:flex;align-items:center;gap:.7rem}
+.sj-q-lives-label{color:#fff;font-weight:800;font-size:.92rem;line-height:1.35;text-align:center;flex:0 0 auto}
+.sj-q-lives .sj2-life-icons{flex:1;justify-content:center;background:#3a3a3a;border-radius:999px;padding:.42rem .6rem}
+.sj-q-side-extra{display:grid;gap:.55rem;margin-top:auto}
+.sj-q-phase{color:#cfcfcf;font-weight:700;text-align:center;margin:0;font-size:.95rem}
+.sj-steal-btn{background:#3d3d3d;color:#7ef0d4;border:1.5px solid #00c2a866;border-radius:999px;
+  font-weight:900;padding:.6rem 1rem}
+.sj-q-side-extra .timer-setting{justify-content:center;color:#cfcfcf}
+.sj-q-trap{color:#ffb37a;font-weight:700;text-align:center;margin:0;font-size:.9rem;line-height:1.5}
+/* Lista checklist (host) */
+.lista-check{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:.45rem;
+  width:100%;max-height:26dvh;overflow:auto;padding:.2rem}
+.lista-item{display:flex;gap:.45rem;align-items:center;background:#3a3a3a;border:1px solid #ffffff26;
+  border-radius:11px;padding:.45rem .6rem;color:#fff;cursor:pointer;font-weight:700}
+.lista-item input{width:auto;transform:scale(1.25)}
+.lista-item.on{background:#14532d;border-color:#159947}
+.lista-answer-list{display:flex;flex-wrap:wrap;gap:.45rem;justify-content:center;max-width:820px}
+.lista-answer-item{background:#3a3a3a;border:1px solid #ffffff26;border-radius:999px;
+  padding:.4rem 1rem;font-weight:800}
+/* Landscape phones: frame + sidebar fit one screen */
+@media(orientation:landscape) and (max-height:600px){
+  .sj-qpage{gap:.3rem;height:calc(100dvh - .5rem)}
+  .sj-q-main{grid-template-columns:minmax(0,1fr) minmax(205px,24%);gap:.7rem;padding:.5rem .1rem .65rem}
+  .sj-q-frame{border-radius:26px;padding:1.55rem 1.3rem 1.9rem}
+  .sj-var-pill{top:-18px;left:1.4rem;font-size:.95rem;padding:.42rem 1rem;border-radius:11px}
+  .sj-timer-pill{top:-20px;gap:1rem;padding:.36rem 1.25rem;font-size:1.22rem;min-width:min(290px,46vw)}
+  .sj-timer-pill button{font-size:1rem}
+  .sj-points-pill{top:-17px;right:1.6rem;font-size:.92rem;padding:.4rem .95rem;border-radius:11px}
+  .sj-q-body .sj-q-text{font-size:clamp(1.35rem,5.6dvh,2.2rem)}
+  .sj-q-body .media{max-height:46dvh}
+  .sj-cat-pill,.sj-backq-pill{bottom:-19px;right:1.4rem;font-size:1rem;padding:.48rem 1.3rem}
+  .sj-answer-pill{bottom:-19px;left:1.4rem;font-size:1.05rem;padding:.48rem 1.6rem}
+  .sj-q-side{gap:.7rem}
+  .sj-q-team{gap:.4rem}
+  .sj-q-team-name{font-size:1rem;padding:.38rem .8rem}
+  .sj-q-score{font-size:1.12rem;padding:.32rem .8rem}
+  .sj-q-lives-label{font-size:.8rem}
+  .sj-q-lives .sj2-life{width:33px;height:33px;font-size:.95rem}
+  .sj-q-lives .sj2-life-icons{gap:.42rem;padding:.32rem .5rem}
+  .sj-steal-btn{padding:.48rem .8rem;font-size:.9rem}
+  .sj-q-phase{font-size:.85rem}
+  .sj-award-team{font-size:1.25rem;padding:1.1rem .8rem}
+  .lista-check{max-height:22dvh}
+  .sj-q-body .wala-card{gap:.3rem}
+  .sj-q-body img.qr-big{width:min(280px,34dvh)}
+}
+/* Portrait: frame above, teams side by side below */
+@media(orientation:portrait){
+  body.game-mode main{overflow-y:auto}
+  .sj-qpage{height:auto;min-height:calc(100dvh - .6rem)}
+  .sj-q-main{grid-template-columns:minmax(0,1fr);gap:1.6rem;padding:.6rem .1rem .8rem}
+  .sj-q-frame{min-height:52dvh;padding:2rem 1.1rem 2.4rem}
+  .sj-q-side{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;overflow:visible}
+  .sj-q-side-extra{grid-column:1/-1;margin-top:0}
+  .sj-timer-pill{min-width:min(300px,64vw);gap:.9rem;font-size:1.3rem}
+  .sj-var-pill{left:1rem}.sj-points-pill{right:1rem}
+  .sj-cat-pill,.sj-backq-pill{right:1rem}.sj-answer-pill{left:1rem}
+}
+/* Question toast clear of top bar/timer; sidebar fits landscape */
+body.q-mode #toast{top:auto;bottom:.55rem;left:37%}
+body.q-mode #toast.show{transform:translateX(-50%) translateY(0)}
+@media(orientation:landscape) and (max-height:600px){
+  .sj-q-side{gap:.55rem}
+  .sj-q-team{gap:.34rem}
+  .sj-q-team-name{padding:.32rem .7rem;font-size:.96rem}
+  .sj-q-score{padding:.26rem .7rem;font-size:1.05rem}
+  .sj-q-lives .sj2-life{width:30px;height:30px;font-size:.88rem}
+  .sj-q-lives .sj2-life-icons{padding:.26rem .45rem;gap:.38rem}
+  .sj-q-side-extra{gap:.4rem}
+  .sj-steal-btn{padding:.42rem .7rem;font-size:.86rem}
+  .sj-q-side-extra .timer-setting{font-size:.84rem}
+  .sj-q-side-extra .timer-setting select{padding:.26rem .4rem;font-size:.84rem}
+}
+.sj-steal-row{display:flex;align-items:center;gap:.45rem}
+.sj-steal-row .sj-steal-btn{flex:1;min-width:0}
