@@ -80,8 +80,8 @@ function bindUploads(root){
 }
 
 
-function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");
-  clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),3200);}
+function toast(msg,ms){const t=$("#toast");t.textContent=msg;t.classList.add("show");
+  clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),ms||3200);}
 async function save(){try{await HabwahDB.save();}catch(e){toast(e.message);}}
 const catById=(id)=>S.categories.find(c=>c.id===id);
 const qsOf=(catId)=>S.questions.filter(q=>q.categoryId===catId);
@@ -630,7 +630,8 @@ $("#authBtn").onclick=async()=>{
   try{
     if(HabwahDB.user){await HabwahDB.signOut();toast("تم تسجيل الخروج — البيانات محفوظة محلياً");}
     else{await HabwahDB.signIn();toast("تم تسجيل الدخول والمزامنة مع Firebase ☁️");}
-  }catch(e){console.warn(e);toast("تعذّر تسجيل الدخول — التطبيق يعمل محلياً");}
+  }catch(e){console.warn(e);const code=(e&&e.code)||"unknown";const msg=(e&&e.message)||String(e);
+    toast(`تعذّر تسجيل الدخول (${code}): ${msg} — التطبيق يعمل محلياً`,9000);}
   btn.disabled=false;renderAuth();};
 window.addEventListener("habwah-auth",e=>{
   renderAuth(e.detail);
