@@ -1,0 +1,151 @@
+rules_version = '2';
+// Habwah security rules — publish on database
+// ai-studio-android-4ca32e2b-bca0-4f89-9b4e-220b357a853a
+// Entitlements (trialGamesLeft / creditGames / redeemedCodes) are
+// top-level fields validated here so a user cannot mint games by
+// editing their own document via devtools/REST.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email == 'popo66644@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+    function emailVerified() {
+      return signedIn() && request.auth.token.email_verified == true;
+    }
+    function isInt(v) { return v is int; }
+
+    // ── Owner legacy document: unchanged, owner only ──────────────
+    match /habwah_web/state {
+      allow get, create, update, delete: if isOwner();
+    }
+
+    // ── Per-user account document ─────────────────────────────────
+    match /habwah_users/{uid} {
+      function self() { return signedIn() && request.auth.uid == uid; }
+      function newDoc() { return request.resource.data; }
+      function oldDoc() { return resource.data; }
+
+      // Nested legacy copies must agree with top-level fields, local
+      // activation codes are forbidden (self-minting loophole), and
+      // list sizes are capped against doc-size abuse.
+      function consistent(d) {
+        return isInt(d.trialGamesLeft) && d.trialGamesLeft >= 0 && d.trialGamesLeft <= 1
+          && isInt(d.creditGames) && d.creditGames >= 0 && d.creditGames <= 10000
+          && d.redeemedCodes is list && d.redeemedCodes.size() <= 1000
+          && d.trial is map && d.trial.gamesLeft == d.trialGamesLeft
+          && d.trial.used == (d.trialGamesLeft == 0)
+          && d.credit is map && d.credit.games == d.creditGames
+          && d.activation is map && d.activation.codes is list
+          && d.activation.codes.size() == 0
+          && d.categories is list && d.categories.size() <= 200
+          && d.questions is list && d.questions.size() <= 3000;
+      }
+
+      function validCreate() {
+        return consistent(newDoc())
+          && newDoc().creditGames == 0
+          && newDoc().redeemedCodes.size() == 0;
+        // trialGamesLeft is already constrained to 0..1 by consistent()
+      }
+
+      // Credit may rise only by exactly the games of ONE newly
+      // appended code that (after this write/transaction) is redeemed
+      // by this user. getAfter() sees the same-transaction code update.
+      function creditIncreaseOk(oldCredit, oldRedeemed) {
+        let added = newDoc().redeemedCodes.removeAll(oldRedeemed);
+        return newDoc().redeemedCodes.size() == oldRedeemed.size() + 1
+          && newDoc().redeemedCodes.hasAll(oldRedeemed)
+          && added.size() == 1
+          && added[0] is string
+          && getAfter(/databases/$(database)/documents/habwah_codes/$(added[0])).data.status == 'redeemed'
+          && getAfter(/databases/$(database)/documents/habwah_codes/$(added[0])).data.redeemedBy == uid
+          && getAfter(/databases/$(database)/documents/habwah_codes/$(added[0])).data.games in [1, 5, 10]
+          && newDoc().creditGames == oldCredit
+               + getAfter(/databases/$(database)/documents/habwah_codes/$(added[0])).data.games;
+      }
+
+      function transitionOk() {
+        let migrated = !('trialGamesLeft' in oldDoc());
+        let oldTrial = migrated
+          ? (('trial' in oldDoc() && oldDoc().trial is map
+              && 'gamesLeft' in oldDoc().trial)
+              ? oldDoc().trial.gamesLeft : 1)
+          : oldDoc().trialGamesLeft;
+        let oldCredit = migrated
+          ? (('credit' in oldDoc() && oldDoc().credit is map
+              && 'games' in oldDoc().credit)
+              ? oldDoc().credit.games : 0)
+          : oldDoc().creditGames;
+        let oldRedeemed = migrated ? [] : oldDoc().redeemedCodes;
+        // One-time migration: adopt top-level fields bounded by the
+        // existing nested values, no redeemed codes yet.
+        let migrationOk = migrated
+          && newDoc().redeemedCodes.size() == 0
+          && newDoc().trialGamesLeft <= oldTrial
+          && newDoc().creditGames <= oldCredit && newDoc().creditGames <= 100
+          && (newDoc().trialGamesLeft == oldTrial
+              || (newDoc().trialGamesLeft == oldTrial - 1 && emailVerified()));
+        // Normal writes: trial only 0/-1 (verified email to consume),
+        // credit only 0/-1, or an exact code-backed increase.
+        // Trial and credit never both decrease in one write.
+        let trialOk = newDoc().trialGamesLeft == oldTrial
+          || (newDoc().trialGamesLeft == oldTrial - 1 && emailVerified());
+        let creditOk =
+          (newDoc().redeemedCodes.size() == oldRedeemed.size()
+            && newDoc().redeemedCodes.hasAll(oldRedeemed)
+            && (newDoc().creditGames == oldCredit
+                || newDoc().creditGames == oldCredit - 1))
+          || creditIncreaseOk(oldCredit, oldRedeemed);
+        let oneConsume = !(newDoc().trialGamesLeft < oldTrial
+                           && newDoc().creditGames < oldCredit);
+        let redeemKeepsTrial =
+          newDoc().redeemedCodes.size() == oldRedeemed.size()
+          || newDoc().trialGamesLeft == oldTrial;
+        return consistent(newDoc())
+          && (migrationOk
+              || (!migrated && trialOk && creditOk && oneConsume
+                  && redeemKeepsTrial));
+      }
+
+      allow get: if self();
+      allow create: if self() && validCreate();
+      allow update: if self() && transitionOk();
+      // Deleting own doc to re-seed a fresh trial is forbidden.
+      allow delete: if false;
+    }
+
+    // ── Shared activation codes ───────────────────────────────────
+    match /habwah_codes/{code} {
+      // Single-doc get for signed-in users (redeem check); listing
+      // valid codes is owner-only, so codes cannot be harvested.
+      allow get: if signedIn();
+      allow list: if isOwner();
+      allow create: if isOwner()
+        && code.matches('^[A-Z0-9-]{10,32}$')
+        && request.resource.data.status == 'unused'
+        && request.resource.data.games in [1, 5, 10]
+        && request.resource.data.redeemedBy == ''
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isOwner() || (
+        signedIn()
+        && resource.data.status == 'unused'
+        && request.resource.data.status == 'redeemed'
+        && request.resource.data.redeemedBy == request.auth.uid
+        && request.resource.data.redeemedEmail == request.auth.token.email
+        && request.resource.data.redeemedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'redeemedBy', 'redeemedEmail', 'redeemedAt'])
+      );
+      allow delete: if isOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
