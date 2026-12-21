@@ -34,7 +34,7 @@ const CODES_COLLECTION="habwah_codes";
 const SDK="https://www.gstatic.com/firebasejs/10.12.5/";
 const clone=(v)=>JSON.parse(JSON.stringify(v));
 const emailOf=(u)=>String((u&&u.email)||"").trim().toLowerCase();
-const isOwnerUser=(u)=>!!u&&emailOf(u)===OWNER_EMAIL;
+const isOwnerUser=(u)=>!!u&&emailOf(u)===OWNER_EMAIL&&u.emailVerified===true; // verified owner only, matches Firestore rules
 function profileFromUser(user,extra){
   const name=String((extra&&extra.displayName)||(user&&user.displayName)||"").trim();
   const parts=name.split(/\s+/).filter(Boolean);
@@ -216,6 +216,14 @@ const FirebaseAdapter={
         // owner data.
         initial=local||seedState(user,this._pendingProfile);
         initial=this._applyPendingProfile(initial,user);
+        // First cloud doc: local cache must never mint credit/codes
+        // (tampered localStorage before first sync gains nothing).
+        initial.creditGames=0;initial.credit={games:0};
+        initial.redeemedCodes=[];
+        initial.trialGamesLeft=Math.min(1,Math.max(0,
+          Number(initial.trialGamesLeft??(initial.trial&&initial.trial.gamesLeft))||0));
+        initial.trial={used:initial.trialGamesLeft<=0,gamesLeft:initial.trialGamesLeft};
+        initial.activation={enabled:false,codes:[]};
       }
       writeLocal(key,initial);
       try{
@@ -402,7 +410,7 @@ const FirebaseAdapter={
     if(!this.user)throw Object.assign(new Error("not-signed-in"),{code:"not-signed-in"});
     await this._init();
     const {fsMod}=this._sdk;
-    const clean=String(code).trim();
+    const clean=String(code).trim().toUpperCase();
     const ref=this._codeRef(clean);
     let games=0,newCredit=null,newRedeemed=null;
     await fsMod.runTransaction(this._db,async(tx)=>{

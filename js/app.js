@@ -138,6 +138,10 @@ function trialNoticeHTML(){
   return `<div class="trial-badge used" role="status">انتهت اللعبة التجريبية المجانية — فعّل كود لعب للاستمرار</div>`;
 }
 function ensureState(){if(!S)return;S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];
+  // Keep lists inside Firestore-rules caps so saves never start failing.
+  if(Array.isArray(S.history)&&S.history.length>100)S.history=S.history.slice(0,100);
+  if(Array.isArray(S.played)&&S.played.length>4000)S.played=S.played.slice(-4000);
+  if(Array.isArray(S.reports)&&S.reports.length>100)S.reports=S.reports.slice(0,100);
   // Local activation codes are owner-legacy only. A non-owner/guest
   // injecting codes into own state/localStorage/import must gain nothing.
   if(!isOwner()){S.activation.codes=[];S.activation.enabled=false;}
@@ -416,7 +420,15 @@ function renderReveal(params){
 // ── Navigation + History (device/browser back stays in the app) ──
 let histDepth=0;
 function nav(v,opts){
-  opts=opts||{};const prev=view;view=v;stopTimer();
+  opts=opts||{};
+  // Admin is owner-only (popo66644@gmail.com): guests/non-owners never
+  // reach renderAdmin via menu, hash, history or direct nav() calls.
+  if(v==="admin"&&!isOwner()){
+    toast("لوحة التحكم للمالك فقط");
+    if(!currentUser())openAuth("signin","سجّل دخولك بحساب المالك عشان تدخل لوحة التحكم.");
+    v="home";
+  }
+  const prev=view;view=v;stopTimer();
   document.body.classList.toggle("game-mode",["board","question","answer","winner"].includes(v));
   document.body.classList.toggle("q-mode",["question","answer"].includes(v));
   ({home:renderHome,setup:renderSetup,board:renderBoard,question:renderQuestion,
@@ -499,7 +511,7 @@ function renderHome(){
     ["أقدر أكمل لعبة بديتها؟","ايه، اللعبة الجارية محفوظة وتقدر تستأنفها من «ألعابي»."],
     ["هل فيه نصف نقاط؟","لا، نقاط السؤال كاملة للفريق اللي يجاوب صح: ٢٠٠ أو ٤٠٠ أو ٦٠٠."],
     ["إجابة السنة قريبة، تنحسب؟","إذا كانت الإجابة سنة وفرقها سنة واحدة (±١) تنحسب صح باتفاق الفريقين."],
-    ["لقيت خطأ في سؤال، وش أسوي؟","اضغط زر VAR في شاشة السؤال، ويوصلك البلاغ في لوحة التحكم عشان تعدّل السؤال."],
+    ["لقيت خطأ في سؤال، وش أسوي؟","اضغط زر VAR في شاشة السؤال، ويوصل البلاغ لمالك حبوة عشان يعدّل السؤال."],
     ["أقدر أختار أي سؤال؟","ايه، الفريق صاحب الدور يختار أي خلية متاحة في اللوحة، حتى من فئات الخصم."],
     ["كم وقت الإجابة؟","الفريق صاحب الدور عنده ٦٠ ثانية، وإذا ما جاوب يقدر الفريق الثاني يسرق الإجابة خلال ١٠ ثواني."]];
   app.innerHTML=`<div class="sj-home">
@@ -571,7 +583,7 @@ function renderHome(){
   <footer class="sj-footer">
     <img class="sj-footer-logo" src="assets/logo-orange.png" alt="حبوة">
     <nav><button data-nav="home">العب</button><button data-nav="history">ألعابي</button>
-    <button data-nav="admin">لوحة التحكم</button>
+    ${isOwner()?'<button data-nav="admin">لوحة التحكم</button>':""}
     <button data-nav="terms">الشروط والأحكام</button>
     <button data-nav="privacy">سياسة الخصوصية</button>
     <a href="https://wa.me/966558400522" target="_blank" rel="noreferrer">تواصل معنا</a></nav>
@@ -804,7 +816,7 @@ function scorebar(){
   return`<div class="scorebar">${game.teams.map((t,i)=>`
     <div class="score ${i===0?"a":"b"} ${game.turn===i?"turn":""}">
       <strong>${esc(t.name)}</strong>
-      <span class="score-ctrl"><button data-adj="${i}:-100" aria-label="نقص نقاط ${esc(t.name)}">−</button><span class="pts">${t.score}</span><button data-adj="${i}:100" aria-label="زيادة نقاط ${esc(t.name)}">+</button></span>
+      <span class="score-ctrl"><button data-adj="${i}:-100" aria-label="نقص نقاط ${esc(t.name)}">−</button><span class="pts">${esc(t.score)}</span><button data-adj="${i}:100" aria-label="زيادة نقاط ${esc(t.name)}">+</button></span>
       <span class="life-icons">${lifeIcons(t)}</span></div>`).join("")}
     <div class="mid" style="align-self:center">🎯 دور ${esc(game.teams[game.turn].name)}</div></div>`;
 }
@@ -837,7 +849,7 @@ function sjTeamArea(t,i){
     <div class="sj2-team-row">
       <span class="sj2-score-pill">
         <button data-adj="${i}:-100" aria-label="نقص نقاط ${esc(t.name)}">−</button>
-        <span class="sj2-pts">${t.score}</span>
+        <span class="sj2-pts">${esc(t.score)}</span>
         <button data-adj="${i}:100" aria-label="زيادة نقاط ${esc(t.name)}">+</button>
       </span>
       <span class="sj2-life-icons">${boardLifeIcons(t,i)}</span>
@@ -1049,7 +1061,7 @@ function teamSidebar(interactive,extra){
     ${game.teams.map((t,i)=>{const isCur=game.turn===i;return `
     <section class="sj-q-team ${isCur?"cur":""}">
       <div class="sj-q-team-name">${esc(t.name)}</div>
-      <div class="sj-q-score">${t.score}</div>
+      <div class="sj-q-score">${esc(t.score)}</div>
       <div class="sj-q-lives"><span class="sj-q-lives-label">وسائل<br>المساعدة</span>
         <span class="sj2-life-icons">${sidebarLifeIcons(t,i,interactive)}</span></div>
     </section>`;}).join("")}
@@ -1069,7 +1081,7 @@ function openVarReport(q,c){
     S.reports.unshift({id:uid("var"),date:new Date().toISOString(),qid:q.id,
       category:c.name,points:current.points,text:q.text,answer:q.answer,
       note:($("#varNote").value||"").trim()});
-    await save();closeModal();toast("تم إرسال بلاغ VAR ✓ يظهر في لوحة التحكم");};
+    await save();closeModal();toast("تم إرسال بلاغ VAR ✓ يوصل لمالك حبوة");};
 }
 function renderQuestion(){
   if(!game||!current){nav("board");return;}
@@ -1214,7 +1226,7 @@ function renderAnswer(){
         <h2 class="sj-award-title">من أجاب صح؟</h2>
         <div class="sj-award-grid">${game.teams.map((t,i)=>`
           <button type="button" class="sj-award-team ${i===game.turn?"cur":""}" data-winner="${i}">
-            ${esc(t.name)}<span>${t.score} نقطة</span></button>`).join("")}</div>
+            ${esc(t.name)}<span>${esc(t.score)} نقطة</span></button>`).join("")}</div>
         <button type="button" class="sj-award-none" data-winner="-1">لا أحد</button>`
       :`${answerSpecial(q,c)}
         <p class="qtext sj-q-text">${esc(q.answer)}</p>
@@ -1272,7 +1284,7 @@ function renderWinner(){
     <h1>${winner?"فاز "+esc(winner.name)+" 🎉":"تعادل!"}</h1>
     <div class="grid two">${game.teams.map((t,i)=>`
       <article class="card ${i===0?"team-a":"team-b"}"><h2>${winner===t?"👑 ":""}${esc(t.name)}</h2>
-      <p class="winner-score">${t.score}</p></article>`).join("")}</div>
+      <p class="winner-score">${esc(t.score)}</p></article>`).join("")}</div>
     <div class="cta">${fsBtn()}<button class="btn-primary" id="againBtn">🔁 العب مرة ثانية</button>
     <button class="btn-ghost" data-nav="home">الخروج</button></div></section>`;
   $("#againBtn").onclick=()=>startSetup(game.cats,true,game.board);
@@ -1287,7 +1299,7 @@ function renderHistory(){
   <div class="grid two" style="margin-top:1rem">${S.history.map(h=>`
     <article class="card"><div class="row">${h.cats.map(id=>{const c=catById(id);
       return c?`<span title="${esc(c.name)}">${esc(c.icon||"❓")}</span>`:"";}).join(" ")}</div>
-      <p>${h.teams.map(t=>esc(t.name)+" <strong>"+t.score+"</strong>").join(" × ")}</p>
+      <p>${h.teams.map(t=>esc(t.name)+" <strong>"+esc(t.score)+"</strong>").join(" × ")}</p>
       <p class="muted">${new Date(h.date).toLocaleString("ar")} · الفائز: ${esc(h.winner)}</p>
       <button data-replay="${esc(h.id)}">🔁 إعادة لعب</button></article>`).join("")||'<p class="muted">لا ألعاب سابقة بعد</p>'}</div>`;
   const r=$("#resumeBtn");if(r)r.onclick=()=>{game=S.currentGame;nav("board");};
@@ -1297,6 +1309,7 @@ function renderHistory(){
 
 // ── Admin ────────────────────────────────────────────────────────
 function renderAdmin(){
+  if(!isOwner()){toast("لوحة التحكم للمالك فقط");renderHome();return;}
   ensureState();
   const tabs=[["questions","❓ الأسئلة"],["categories","🗂️ الفئات"],["bulk","📦 استيراد جماعي"],
               ["ai","🤖 توليد AI"],["codes","🎟️ أكواد التفعيل"],
@@ -1733,6 +1746,8 @@ function renderAuth(detail){
   if(buy)buy.innerHTML=(!isOwner()&&trialLeft()>0)
     ?`لعبة تجريبية مجانية<span class="buy-plus" aria-hidden="true">🎁</span>`
     :`اشتر لعبة جديدة<span class="buy-plus" aria-hidden="true">+</span>`;
+  const adminMenuBtn=$("#adminMenuBtn");
+  if(adminMenuBtn)adminMenuBtn.classList.toggle("hidden",!isOwner());
   renderVerifyBanner(user);
   if(user){
     area.innerHTML=`<div class="hdr-account">
@@ -1742,7 +1757,7 @@ function renderAuth(detail){
       <div id="accountMenu" class="account-menu hidden" role="menu">
         <button data-nav="account" role="menuitem">حسابي</button>
         <button data-nav="history" role="menuitem">ألعابي</button>
-        <button data-nav="admin" role="menuitem">لوحة التحكم</button>
+        ${isOwner()?'<button data-nav="admin" role="menuitem">لوحة التحكم</button>':""}
         <button class="mobile-only-action" data-header-action="gift" role="menuitem">🎁 قسم الهدايا</button>
         <button class="mobile-only-action" data-header-action="buy" role="menuitem">اشتر لعبة جديدة</button>
         <button class="mobile-only-action" data-header-action="sar" role="menuitem">SAR · العملة</button>
