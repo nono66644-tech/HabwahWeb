@@ -51,7 +51,7 @@ const FirebaseAdapter={
   _emit(extra){
     const detail=Object.assign({status:this.status,
       user:this.user?{uid:this.user.uid,displayName:this.user.displayName||"",
-        email:this.user.email||""}:null},extra||{});
+        email:this.user.email||"",photoURL:this.user.photoURL||""}:null},extra||{});
     try{window.dispatchEvent(new CustomEvent("habwah-auth",{detail}));}catch(e){}
   },
   _setStatus(status){this.status=status;this._emit();},

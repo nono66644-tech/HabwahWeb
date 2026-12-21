@@ -71,7 +71,8 @@ const CAT_ART={football:["#0a7a3d","#063f3a"],wala:["#7c3aed","#2b1d6e"],
  general:["#f59e0b","#b45309"],history:["#92400e","#451a03"],geo:["#0284c7","#0c4a6e"],
  screen:["#be123c","#500724"],science:["#0d9488","#134e4a"],food:["#ea580c","#7c2d12"],
  letters:["#2563eb","#172554"],blur:["#64748b","#1e293b"],order:["#db2777","#500724"],
- nodots:["#65a30d","#365314"],wordtypes:["#0891b2","#164e63"],lista:["#d97706","#451a03"]};
+ nodots:["#65a30d","#365314"],wordtypes:["#0891b2","#164e63"],lista:["#d97706","#451a03"],
+ "wala-football":["#0a7a3d","#2b1d6e"],restaurants:["#e63329","#7c2d12"],prophets:["#0d9488","#134e4a"]};
 function catArt(c,cls,light){
   if(c&&c.image)return `<img class="${cls||""}" src="${esc(c.image)}" alt="">`;
   if(light)return `<span class="cat-art cat-art-light ${cls||""}" aria-hidden="true"><i>${esc(c?c.icon||"❓":"❓")}</i></span>`;
@@ -79,7 +80,9 @@ function catArt(c,cls,light){
   return `<span class="cat-art ${cls||""}" style="background:radial-gradient(circle at 78% 18%,#ffffff3d,transparent 42%),linear-gradient(145deg,${pal[0]},${pal[1]})" aria-hidden="true"><i>${esc(c?c.icon||"❓":"❓")}</i></span>`;
 }
 // Fullscreen toggle (game + setup)
-function fsBtn(){return `<button type="button" class="fs-btn" data-fs aria-label="ملء الشاشة">⛶ ملء الشاشة</button>`;}
+function fsBtn(compact){return compact
+  ?`<button type="button" class="fs-btn fs-compact" data-fs data-fs-compact="1" aria-label="ملء الشاشة" title="ملء الشاشة">⛶</button>`
+  :`<button type="button" class="fs-btn" data-fs aria-label="ملء الشاشة">⛶ ملء الشاشة</button>`;}
 async function toggleFullscreen(){
   try{
     if(document.fullscreenElement)await document.exitFullscreen();
@@ -89,12 +92,28 @@ async function toggleFullscreen(){
 }
 function syncFsButtons(){
   const on=!!document.fullscreenElement;
-  $$("[data-fs]").forEach(b=>b.textContent=on?"⛶ خروج من ملء الشاشة":"⛶ ملء الشاشة");
+  $$("[data-fs]").forEach(b=>{const compact=b.dataset.fsCompact;
+    b.textContent=compact?"⛶":(on?"⛶ خروج من ملء الشاشة":"⛶ ملء الشاشة");
+    b.setAttribute("aria-label",on?"خروج من ملء الشاشة":"ملء الشاشة");
+    if(compact)b.title=on?"خروج من ملء الشاشة":"ملء الشاشة";});
 }
 document.addEventListener("fullscreenchange",syncFsButtons);
 document.addEventListener("click",e=>{
   if(e.target.closest("[data-fs]"))toggleFullscreen();});
 function ensureState(){S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];
+  S.profile=S.profile||{firstName:"",lastName:"",phone:"",country:"+966",avatar:""};
+  S.reports=S.reports||[];
+  // Seed v2: merge newly added categories (ولا كلمة كروية/مطاعم السعودية/
+  // قصص الأنبياء) into existing cloud/local state once, without wiping data
+  if(!S.seedV2&&window.HABWAH_SEED){let added=false;
+    ["wala-football","restaurants","prophets"].forEach(id=>{
+      const sc=window.HABWAH_SEED.categories.find(c=>c.id===id);
+      if(sc&&!S.categories.some(c=>c.id===id)){S.categories.push({...sc});added=true;
+        window.HABWAH_SEED.questions.filter(q=>q.categoryId===id).forEach(q=>{
+          if(!S.questions.some(x=>x.id===q.id))S.questions.push({...q});});}});
+    S.seedV2=true;
+    if(added&&!_migrationSaveQueued){_migrationSaveQueued=true;
+      setTimeout(()=>{_migrationSaveQueued=false;save();},0);}}
   // One-time merge of special categories into existing cloud/local state
   const seed=window.HABWAH_SEED;
   if(seed){seed.categories.forEach(sc=>{const ex=S.categories.find(c=>c.id===sc.id);
@@ -198,7 +217,8 @@ function qMedia(q,prefix){return mediaHTML(q[prefix+"Image"],"image","صورة")
 // المسح، وعلى شاشة الإجابة فقط.
 function isWalaQuestion(q,c){
   const cat=c||(q&&catById(q.categoryId));
-  return !!cat&&(cat.id==="wala"||String(cat.name||"").includes("ولا كلمة"));
+  return !!cat&&(catType(cat)==="wala"||qType(q,cat)==="wala"
+    ||String(cat.name||"").includes("ولا كلمة"));
 }
 function revealURL(q){
   // الصورة السرية قد تكون محفوظة كصورة سؤال أو صورة إجابة
@@ -211,6 +231,7 @@ function qrImageURL(q,size){
 }
 const WALA_INSTRUCTIONS=`<p class="muted">🤫 محتوى سري: اختاروا شخصاً واحداً فقط ليمسح الباركود بجوالـه، وهو الوحيد المسموح له برؤية الصورة والاسم — دون أن ينطق ولا كلمة! بقية اللاعبين يخمّنون من تمثيله.</p>`;
 function showQR(q){
+  if(!isWalaQuestion(q)){toast("الـQR لفئات ولا كلمة فقط");return;}
   const url=revealURL(q);
   // لا نطبع الرابط نصياً: عنوانه يحمل الاسم والصورة ويكشف السر على الشاشة المشتركة
   openModal(`<h2>📱 امسح QR من أي جوال</h2>
@@ -220,39 +241,59 @@ function showQR(q){
     <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
   $("#copyReveal").onclick=async()=>{try{await navigator.clipboard.writeText(url);toast("تم نسخ رابط QR");}catch(e){toast("تعذّر النسخ");}};
 }
-function openModal(html){$("#modalCard").innerHTML=html;$("#modal").classList.remove("hidden");}
-window.closeModal=()=>$("#modal").classList.add("hidden");
+let modalOpen=false,modalPushed=false,justClosedModal=false;
+function openModal(html){$("#modalCard").innerHTML=html;$("#modal").classList.remove("hidden");
+  if(!modalOpen){modalOpen=true;modalPushed=true;
+    try{history.pushState({view:view,modal:true},"",location.pathname);histDepth++;}catch(e){modalPushed=false;}}}
+window.closeModal=(fromPop)=>{$("#modal").classList.add("hidden");
+  const wasOpen=modalOpen;modalOpen=false;
+  if(wasOpen&&!fromPop&&modalPushed){modalPushed=false;justClosedModal=true;history.back();}
+  else modalPushed=false;};
 $("#modal").addEventListener("click",e=>{if(e.target.id==="modal")closeModal();});
 
 function renderReveal(params){
   const name=params.get("name")||"",text=params.get("text")||"";
-  if(params.get("referee")){
-    const items=(params.get("items")||"").split("|").filter(Boolean);
-    app.innerHTML=`<section class="reveal referee">
-      <h1>⚖️ صفحة الحكم — اللستة</h1><p class="qtext">${esc(text)}</p>
-      <p class="muted">علّم على كل إجابة صحيحة يقولها الفريق:</p>
-      <div class="ref-list">${items.map((it,i)=>`
-        <label class="ref-item"><input type="checkbox" id="ref${i}"><span>${esc(it)}</span></label>`).join("")}</div>
-      <p class="ref-count" id="refCount">0 / ${items.length}</p>
-      <p class="muted">حبوة 📋 اللستة — للحكم فقط</p></section>`;
-    $$(".ref-item input").forEach(cb=>cb.onchange=()=>{
-      $("#refCount").textContent=$$(".ref-item input:checked").length+" / "+items.length;});
-    return;
-  }
   app.innerHTML=`<section class="reveal">
     ${params.get("img")?`<img src="${esc(params.get("img"))}" alt="${esc(name||text)}">`:""}
     ${mediaHTML(params.get("video"),"video","فيديو")}${mediaHTML(params.get("audio"),"audio","صوت")}
     ${name?`<div class="name">${esc(name)}</div>`:""}
     ${text?`<p class="qtext">${esc(text)}</p>`:""}
-    <p class="muted">حبوة 🤫 ولا كلمة</p></section>`;
+    <p class="muted">حبوة 🤫 ولا كلمة</p>
+    <button class="btn-ghost" data-nav="home">الرجوع لحبوة</button></section>`;
 }
 
-// ── Navigation ───────────────────────────────────────────────────
-function nav(v){view=v;stopTimer();
+// ── Navigation + History (device/browser back stays in the app) ──
+let histDepth=0;
+function nav(v,opts){
+  opts=opts||{};const prev=view;view=v;stopTimer();
   document.body.classList.toggle("game-mode",["board","question","answer","winner"].includes(v));
+  document.body.classList.toggle("q-mode",["question","answer"].includes(v));
   ({home:renderHome,setup:renderSetup,board:renderBoard,question:renderQuestion,
-    answer:renderAnswer,winner:renderWinner,admin:renderAdmin,history:renderHistory}[v]||renderHome)();
-  window.scrollTo(0,0);}
+    answer:renderAnswer,winner:renderWinner,admin:renderAdmin,history:renderHistory,
+    account:renderAccount}[v]||renderHome)();
+  window.scrollTo(0,0);
+  try{
+    if(opts.replace)history.replaceState({view:v},"",location.pathname);
+    else if(!opts.fromPop&&prev!==v){history.pushState({view:v},"",location.pathname);histDepth++;}
+  }catch(e){}}
+function goBack(){if(histDepth>0)history.back();else nav("home");}
+window.addEventListener("popstate",e=>{
+  histDepth=Math.max(0,histDepth-1);
+  const st=e.state||{view:"home"};
+  if(justClosedModal){justClosedModal=false;return;}
+  if(modalOpen&&!st.modal){closeModal(true);modalPushed=false;
+    if(st.view===view)return;}
+  if(st.modal)return;
+  const v=st.view||"home";
+  if(v==="reveal")return;
+  // Skip stale question/answer entries (already awarded / no game)
+  if(((v==="question"||v==="answer")&&(!game||!current))||(v==="board"&&!game)){
+    if(histDepth>0){history.back();return;}
+    nav("home",{fromPop:true});return;}
+  nav(v,{fromPop:true});
+});
+document.addEventListener("click",e=>{
+  if(e.target.closest("[data-back]"))goBack();});
 document.addEventListener("click",e=>{const b=e.target.closest("[data-nav]");
   if(b){const m=$("#mainMenu");if(m)m.classList.add("hidden");nav(b.dataset.nav);}});
 const menuBtn=$("#menuBtn");
@@ -272,12 +313,17 @@ const HOME_EXPLAIN=[
  {name:"جماد / حيوان / نبات",type:"wordtypes",desc:"كلمة ناقصها حرف، مع نوعها: جماد أو حيوان أو نبات أو إنسان. أكمل الحرف والكلمة."},
  {name:"ترتيب",type:"order",desc:"أربعة عناصر مبعثرة، رتّبها بالترتيب الصحيح قبل ما يخلص وقتكم."},
  {name:"حروف",type:"letters",desc:"سؤال إجابته تبدأ بحرف محدد يظهر مضيئاً في شبكة الحروف."},
- {name:"اللستة",type:"lista",desc:"الحكم يمسح الباركود ويرى القائمة سراً، وعندكم 30 ثانية تذكرون أكبر عدد من الإجابات الصحيحة بـ3600 نقطة."},
+ {name:"اللستة",type:"lista",desc:"عندكم 30 ثانية تذكرون أكبر عدد من الإجابات الصحيحة بـ3600 نقطة، والقائمة تظهر في الإجابة."},
+ {name:"ولا كلمة كروية",type:"wala",desc:"شخص واحد يمسح الباركود ويرى اسم اللاعب سراً، ويمثّله لفريقه دون أن ينطق ولا كلمة."},
+ {name:"مطاعم السعودية",type:"standard",desc:"خمّن اسم المطعم السعودي من الوجبة أو التلميح، من البيك إلى شاورمر."},
+ {name:"قصص الأنبياء",type:"standard",desc:"أسئلة من قصص الأنبياء عليهم السلام ومعجزاتهم وأقوامهم."},
  {name:"تحدي اللاعبين",type:"football",desc:"أسئلة كرة قدم ولاعبين: من يعرف أكثر عن الملاعب والبطولات والنجوم؟"},
  {name:"خمن الفنان",type:"screen",desc:"أسئلة أفلام ومسلسلات وفنانين: خمّن العمل أو الفنان من التلميحات."}
 ];
 function explainCat(item){
-  return S.categories.find(c=>catType(c)===item.type)||S.categories.find(c=>c.id===item.type)||S.categories[0];
+  return S.categories.find(c=>c.name===item.name)
+    ||S.categories.find(c=>catType(c)===item.type)
+    ||S.categories.find(c=>c.id===item.type)||S.categories[0];
 }
 function renderHome(){
   ensureState();
@@ -298,8 +344,8 @@ function renderHome(){
     ["هل تتكرر الأسئلة؟","حبوة تتتبع الأسئلة اللي لعبتها وتفضّل الأسئلة الجديدة كل ما أمكن."],
     ["أقدر أكمل لعبة بديتها؟","ايه، اللعبة الجارية محفوظة وتقدر تستأنفها من «ألعابي»."],
     ["هل فيه نصف نقاط؟","لا، نقاط السؤال كاملة للفريق اللي يجاوب صح: ٢٠٠ أو ٤٠٠ أو ٦٠٠."],
-    ["إجابة السنة قريبة، تنحسب؟","إذا كانت الإجابة سنة وفرقها سنة واحدة (±١) يقدر الحكم يحتسبها صح باتفاق الفريقين."],
-    ["لقيت خطأ في سؤال، وش أسوي؟","اضغط «إبلاغ عن خطأ» في شاشة السؤال، وتقدر تعدّل السؤال من لوحة التحكم."],
+    ["إجابة السنة قريبة، تنحسب؟","إذا كانت الإجابة سنة وفرقها سنة واحدة (±١) تنحسب صح باتفاق الفريقين."],
+    ["لقيت خطأ في سؤال، وش أسوي؟","اضغط زر VAR في شاشة السؤال، ويوصلك البلاغ في لوحة التحكم عشان تعدّل السؤال."],
     ["أقدر أختار أي سؤال؟","ايه، الفريق صاحب الدور يختار أي خلية متاحة في اللوحة، حتى من فئات الخصم."],
     ["كم وقت الإجابة؟","الفريق صاحب الدور عنده ٦٠ ثانية، وإذا ما جاوب يقدر الفريق الثاني يسرق الإجابة خلال ١٠ ثواني."]];
   app.innerHTML=`<div class="sj-home">
@@ -458,6 +504,7 @@ function renderSetup(){
   visible.forEach(c=>{(byGroup[c.group||"عامة"]=byGroup[c.group||"عامة"]||[]).push(c);});
   app.innerHTML=`<div class="setup-page">
   <div class="setup-head">
+    <button type="button" class="back-btn" data-back>› رجوع</button>
     <h1>إنشاء لعبة</h1>
     <h2>اختر فئاتكم — كل فريق ٣ فئات <span class="setup-count">${setup.cats.length}/6</span></h2>
     <span class="muted setup-head-hint">أول ٣ للفريق الأول، والثلاث اللي بعدها للفريق الثاني</span>
@@ -557,8 +604,8 @@ function scorebar(){
   if(!game)return"";
   return`<div class="scorebar">${game.teams.map((t,i)=>`
     <div class="score ${i===0?"a":"b"} ${game.turn===i?"turn":""}">
-      <strong>${esc(t.name)}</strong><span class="pts">${t.score}</span>
-      <button data-adj="${i}:100" aria-label="زيادة">+</button><button data-adj="${i}:-100" aria-label="نقص">−</button>
+      <strong>${esc(t.name)}</strong>
+      <span class="score-ctrl"><button data-adj="${i}:-100" aria-label="نقص نقاط ${esc(t.name)}">−</button><span class="pts">${t.score}</span><button data-adj="${i}:100" aria-label="زيادة نقاط ${esc(t.name)}">+</button></span>
       <span class="life-icons">${lifeIcons(t)}</span></div>`).join("")}
     <div class="mid" style="align-self:center">🎯 دور ${esc(game.teams[game.turn].name)}</div></div>`;
 }
@@ -576,7 +623,7 @@ function boardLifeIcons(t,i){
     const l=lifeById(id),used=t.usedLifelines.includes(id);
     const armed=id==="pit"&&game.pitArmed&&game.turn===i&&!used;
     const tappable=id==="pit"&&game.turn===i&&!used;
-    return `<button type="button" class="sj2-life ${used?"off":""} ${armed?"armed":""}"
+    return `<button type="button" class="sj2-life ${used?"off":""} ${armed?"armed":""}" style="--life:${l.color}"
       ${tappable?`data-pit-toggle="1" aria-pressed="${!!game.pitArmed}"`:`aria-disabled="true" tabindex="-1"`}
       title="${esc(l.name)}${used?" (مستخدمة)":armed?" (مفعّلة: صح = تكسب وتنخصم من خصمك)":""}"
       aria-label="${esc(l.name)}${used?" مستخدمة":""}">${l.icon}</button>`;}).join("");
@@ -601,7 +648,7 @@ function sjTeamArea(t,i){
 function gameTopControls(opts){
   opts=opts||{};
   return `<nav class="sj2-controls" aria-label="تحكم اللعبة">
-    ${fsBtn()}
+    ${fsBtn(true)}
     <button type="button" id="endGame"><span class="sj2-ico">➜</span> انتهاء اللعبة</button>
     <button type="button" id="backBoardTop" ${opts.onBoard?"disabled":""}><span class="sj2-ico">▦</span> الرجوع للوحة</button>
     <button type="button" id="exitBoard"><span class="sj2-ico">⎋</span> الخروج</button>
@@ -634,7 +681,7 @@ function renderBoard(){
         <div class="sj-unit-cells">${right.map(i=>sjCell(catId,cells[i],i)).join("")}</div>
         <div class="sj-cat">${catArt(c,"sj-cat-art",true)}
           ${special?`<span class="sj-cat-badge" title="${esc(SPECIAL_LABELS[catType(c)]||"فئة خاصة")}">✦</span>`:""}
-          <span class="sj-cat-name">${esc(c.name)}</span></div>
+          <span class="sj-cat-name${c.name.length>12?" long":""}">${esc(c.name)}</span></div>
         <div class="sj-unit-cells">${left.map(i=>sjCell(catId,cells[i],i)).join("")}</div>
       </section>`;}).join("")}</div>
     <footer class="sj2-teams">${sjTeamArea(game.teams[0],0)}${sjTeamArea(game.teams[1],1)}</footer>
@@ -645,7 +692,7 @@ function renderBoard(){
   $("#swapTurn").onclick=()=>{game.turn=1-game.turn;game.pitArmed=false;persistGame();renderBoard();};
   $$("[data-pit-toggle]").forEach(b=>b.onclick=()=>{
     game.pitArmed=!game.pitArmed;persistGame();
-    toast(game.pitArmed?"🕳️ الحفرة مفعّلة: صح = تكسب وتنخصم من خصمك":"🕳️ أُلغيت الحفرة");
+    toast(game.pitArmed?"🕳️ الحفرة مفعّلة: صح = +لك −لخصمك":"🕳️ أُلغيت الحفرة");
     renderBoard();});
   bindGameTopControls(null);
 }
@@ -657,10 +704,10 @@ const AR_LETTERS="ابتثجحخدذرزسشصضطظعغفقكلمنهوي".spli
 function initQState(q,c){
   const key=current.catId+":"+current.index+":"+current.qid;
   if(qState&&qState.key===key)return qState;
-  const type=qType(q,c);
+  const type=isWalaQuestion(q,c)?"wala":qType(q,c);
   qState={key,type,phase:"intro",value:current.points,blurLevel:0,
     order:(q.items||[]).map((_,i)=>i).sort(()=>Math.random()-.5),
-    refereeJoined:false,started:false,remaining:type==="wala"?90:type==="lista"?30:0};
+    started:false,checked:[],remaining:type==="wala"?90:type==="lista"?30:0};
   if(type==="blur")qState.value=600;
   return qState;
 }
@@ -677,17 +724,11 @@ function startCountdown(total,denom){
   timer={sec:total,running:true,mode:"down",id:setInterval(()=>{
     if(!timer.running)return;
     qState.remaining=Math.max(0,qState.remaining-1);timer.sec=qState.remaining;
-    const el=$("#ringSec"),fg=$("#ringFg");
+    const el=$("#ringSec"),fg=$("#ringFg"),tp=$("#timer");
     if(el)el.textContent=qState.remaining;
+    if(tp)tp.textContent=fmt(qState.remaining);
     if(fg){const circ=2*Math.PI*54;fg.style.strokeDashoffset=circ*(1-qState.remaining/denom);}
     if(qState.remaining<=0){stopTimer();toast("⏰ انتهى الوقت!");}},1000)};
-}
-function refereeURL(q){
-  const p=new URLSearchParams({referee:"1",text:q.text||"",items:(q.items||[]).join("|")});
-  return location.href.split("#")[0].split("?")[0]+"?"+p.toString();
-}
-function refereeQR(q,size){
-  return `https://api.qrserver.com/v1/create-qr-code/?size=${size||320}x${size||320}&margin=8&data=${encodeURIComponent(refereeURL(q))}`;
 }
 function specialBody(q,c){
   const t=qState.type;
@@ -751,21 +792,22 @@ function specialBody(q,c){
   }
   if(t==="lista"){
     if(!qState.started)return `<div class="wala-card"><h2>📋 اللستة</h2>
-      <p class="qtext" style="font-size:clamp(1.3rem,3.5vw,2.2rem)">${esc(q.text)}</p>
-      <p class="muted">الحكم يمسح الباركود بجوالـه ليرى القائمة سراً ويعلّم على الإجابات الصحيحة.
-      عندكم 30 ثانية لذكر أكبر عدد ممكن — الخلية بـ3600 نقطة.</p>
-      <img class="qr qr-inline qr-big" src="${refereeQR(q,420)}" alt="QR الحكم">
+      <p class="qtext sj-q-text">${esc(q.text)}</p>
+      <p class="muted">عندكم 30 ثانية لذكر أكبر عدد من الإجابات الصحيحة — الخلية بـ3600 نقطة.
+      المضيف يعلّم على الإجابات الصحيحة أثناء اللعب.</p>
       <div class="row" style="justify-content:center">
-        <button id="refJoin" class="${qState.refereeJoined?"btn-teal":"btn-ghost"}">
-          ${qState.refereeJoined?"✅ الحكم انضم":"⚖️ محاكاة انضمام الحكم"}</button>
-        <button class="btn-ready" id="listaStart" ${qState.refereeJoined?"":"disabled"}>▶️ ابدأ 30 ثانية</button>
-      </div>
-      ${qState.refereeJoined?"":'<p class="muted">زر البدء مقفل حتى ينضم الحكم</p>'}</div>`;
-    return `<div class="wala-card"><h2>📋 اللستة — اذكروا بسرعة!</h2>
-      <p class="qtext" style="font-size:clamp(1.3rem,3.5vw,2.2rem)">${esc(q.text)}</p>
-      ${ringHTML(qState.remaining,30,"عدّاد اللستة")}</div>`;
+        <button class="btn-ready" id="listaStart">▶️ ابدأ 30 ثانية</button>
+      </div></div>`;
+    return `<div class="wala-card lista-play"><h2>📋 اللستة — اذكروا بسرعة!</h2>
+      <p class="qtext sj-q-text">${esc(q.text)}</p>
+      ${ringHTML(qState.remaining,30,"عدّاد اللستة")}
+      <div class="lista-check">${(q.items||[]).map((it,i)=>`
+        <label class="lista-item ${qState.checked.includes(i)?"on":""}">
+          <input type="checkbox" data-lista-check="${i}" ${qState.checked.includes(i)?"checked":""}>
+          <span>${esc(it)}</span></label>`).join("")}</div>
+      <p class="muted">صح: <strong id="listaCount">${qState.checked.length}</strong> / ${(q.items||[]).length}</p></div>`;
   }
-  return `${qMedia(q,"q")}<p class="qtext">${esc(q.text)}</p>`;
+  return `<p class="qtext sj-q-text">${esc(q.text)}</p>${qMedia(q,"q")}`;
 }
 function answerSeconds(){
   try{const v=+localStorage.getItem("habwa-answer-sec");return [30,60,90].includes(v)?v:60;}
@@ -778,6 +820,58 @@ function startAnswerTimer(total,phase){
     const el=$("#timer");if(el)el.textContent=fmt(timer.sec);
     if(timer.sec<=0){const ph=timer.phase;stopTimer();
       toast(ph==="steal"?"⏰ انتهت ثواني السرقة!":"⏰ انتهى الوقت! يقدر الخصم يسرق الإجابة");}},1000)};}
+
+// ── Question/answer frame (Seen Jeem layout, Habwah branding) ────
+function sjGameTop(){
+  const cur=game.teams[game.turn];
+  return `<header class="sj2-top">
+    <div class="sj2-top-start">
+      <img class="sj2-logo" src="assets/logo-orange.png" alt="حبوة">
+      <span class="sj2-turn-pill sj2-turn-static"><span class="sj2-shuffle" aria-hidden="true">🔀</span> دور فريق : ${esc(cur.name)}</span>
+    </div>
+    <div class="sj2-game-name">${esc(game.name||"حبوة")}</div>
+    ${gameTopControls()}
+  </header>`;
+}
+function sidebarLifeIcons(t,i,interactive){
+  const isCur=game.turn===i;
+  return t.lifelines.map(id=>{
+    const l=lifeById(id);
+    const used=t.usedLifelines.includes(id)||t.usedLifelines.includes(LIFE_ALIAS[id]||"");
+    const armed=id==="pit"&&game.pitArmed&&isCur&&!used;
+    const usable=interactive&&isCur&&id!=="pit"&&!used;
+    return `<button type="button" class="sj2-life ${used?"off":""} ${armed?"armed":""}"
+      style="--life:${l.color}" ${usable?`data-use-life="${id}"`:`aria-disabled="true" tabindex="-1"`}
+      title="${esc(l.name)}${used?" (مستخدمة)":armed?" (مفعّلة)":""}"
+      aria-label="${esc(l.name)}${used?" مستخدمة":""}">${l.icon}</button>`;}).join("");
+}
+function teamSidebar(interactive,extra){
+  return `<aside class="sj-q-side" aria-label="الفرق ووسائل المساعدة">
+    ${game.teams.map((t,i)=>{const isCur=game.turn===i;return `
+    <section class="sj-q-team ${isCur?"cur":""}">
+      <div class="sj-q-team-name">${esc(t.name)}</div>
+      <div class="sj-q-score">${t.score}</div>
+      <div class="sj-q-lives"><span class="sj-q-lives-label">وسائل<br>المساعدة</span>
+        <span class="sj2-life-icons">${sidebarLifeIcons(t,i,interactive)}</span></div>
+    </section>`;}).join("")}
+    ${extra||""}
+  </aside>`;
+}
+function openVarReport(q,c){
+  openModal(`<h2>🚩 VAR — إبلاغ عن خطأ في السؤال</h2>
+    <p class="muted">${esc(c.name)} · ${current.points} نقطة</p>
+    <p class="qtext" style="font-size:1.25rem">${esc(q.text)}</p>
+    <label>وش الخطأ؟<textarea id="varNote" placeholder="مثال: الإجابة الصحيحة هي…"></textarea></label>
+    <div class="row" style="justify-content:center;margin-top:1rem">
+      <button class="btn-primary" id="varSend">إرسال البلاغ</button>
+      <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
+  $("#varSend").onclick=async()=>{
+    ensureState();
+    S.reports.unshift({id:uid("var"),date:new Date().toISOString(),qid:q.id,
+      category:c.name,points:current.points,text:q.text,answer:q.answer,
+      note:($("#varNote").value||"").trim()});
+    await save();closeModal();toast("تم إرسال بلاغ VAR ✓ يظهر في لوحة التحكم");};
+}
 function renderQuestion(){
   if(!game||!current){nav("board");return;}
   const q=S.questions.find(x=>x.id===current.qid);if(!q){toast("السؤال محذوف");nav("board");return;}
@@ -785,44 +879,54 @@ function renderQuestion(){
   initQState(q,c);
   const t=qState.type,wala=t==="wala";
   const showValue=t==="blur"?qState.value:current.points;
-  app.innerHTML=`<div class="question-page"><div class="row spread q-topbar">
-    <span class="sj2-top-start"><img class="sj2-logo" src="assets/logo-orange.png" alt="حبوة">
-    <span class="sj2-turn-pill sj2-turn-static"><span class="sj2-shuffle" aria-hidden="true">🔀</span> دور فريق : ${esc(cur.name)}</span></span>
-    <span class="muted q-cat-label">${esc(c.icon||"")} ${esc(c.name)}${SPECIAL_LABELS[t]?" · "+SPECIAL_LABELS[t]:""}</span>
-    ${gameTopControls()}
-    <button id="reportBtn" title="إبلاغ عن خطأ في السؤال">🚩</button></div>
-  <section class="card question-card" style="margin-top:1rem">
-    <span class="points-badge">${showValue} نقطة${game.pitArmed?" · 🕳️ الحفرة مفعّلة":""}</span>
-    ${wala||t==="lista"?"":`<div class="timer" id="timer">${fmt(timer.id?timer.sec:answerSeconds())}</div>
-    <p class="muted" id="timerPhase">${timer.phase==="steal"?"⚡ سرقة الإجابة: دور "+esc(opp.name):"دور "+esc(cur.name)+" للإجابة"}</p>
-    <div class="row" style="justify-content:center">
-      <button id="timerToggle">⏸️ إيقاف</button><button id="timerReset">↺ إعادة الوقت</button>
-      <button id="stealBtn" class="btn-teal">⚡ سرقة الإجابة (١٠ ثواني)</button>
-      <label class="timer-setting">وقت الإجابة
-        <select id="answerSec">${[30,60,90].map(v=>`<option value="${v}" ${v===answerSeconds()?"selected":""}>${v} ثانية</option>`).join("")}</select></label>
-</div>`}
-    ${specialBody(q,c)}
-    <div style="margin-top:1rem"><button class="btn-primary" id="showAnswer">👀 الإجابة</button></div></section>
-  <section class="card" style="margin-top:1rem"><strong>وسائل مساعدة ${esc(cur.name)}:</strong>
-    <span class="life-icons">${lifeIcons(cur)}</span>
-    <div class="row" style="margin-top:.6rem">${cur.lifelines.filter(id=>id!=="pit").map(id=>{
-      const l=lifeById(id),used=cur.usedLifelines.includes(id)||cur.usedLifelines.includes(LIFE_ALIAS[id]||"");
-      return`<button data-use-life="${id}" ${used?"disabled":""} title="${esc(l.desc)}">${l.icon} ${l.name}</button>`;}).join("")}</div>
-    ${qState.trapBy!==undefined&&qState.trapBy!==null?`<p class="muted">🪤 الفخ مفعّل: السؤال عند ${esc(opp.name)} — إذا ما جاوب صح يخسر ${showValue} نقطة</p>`:""}
-    </section></div>
-  ${scorebar()}`;
-  bindScorebar();
-  if(!wala&&t!=="lista"){
-    if(!timer.id)startAnswerTimer(answerSeconds(),"answer");
-    $("#timerToggle").onclick=e=>{timer.running=!timer.running;e.target.textContent=timer.running?"⏸️ إيقاف":"▶️ استئناف";};
-    $("#timerReset").onclick=()=>{startAnswerTimer(answerSeconds(),"answer");renderQuestion();};
-    $("#stealBtn").onclick=()=>{startAnswerTimer(10,"steal");renderQuestion();
-      toast("⚡ ١٠ ثواني لسرقة الإجابة: "+opp.name);};
-    $("#answerSec").onchange=e=>{try{localStorage.setItem("habwa-answer-sec",e.target.value);}catch(err){}
-      startAnswerTimer(answerSeconds(),"answer");renderQuestion();};
-  }
-  bindGameTopControls(()=>{qState=null;stopTimer();nav("board");}); // لا تستهلك الخلية ولا يتغير الدور
-  $("#reportBtn").onclick=()=>toast("تم تسجيل البلاغ — عدّل السؤال من لوحة التحكم");
+  const countdown=(wala&&qState.phase==="playing")||(t==="lista"&&qState.started);
+  const timerText=countdown?fmt(qState.remaining)
+    :fmt(timer.id&&timer.phase?timer.sec:answerSeconds());
+  const phaseText=timer.phase==="steal"
+    ?"⚡ سرقة الإجابة: دور "+opp.name
+    :(wala?"ولا كلمة: مثّلوا دون كلام":t==="lista"?"اللستة: اذكروا أكبر عدد":"دور "+cur.name+" للإجابة");
+  app.innerHTML=`<div class="sj-qpage">
+  ${sjGameTop()}
+  <div class="sj-q-main">
+    <section class="sj-q-frame" aria-label="السؤال">
+      <button type="button" class="sj-var-pill" id="reportBtn" title="إبلاغ عن خطأ في السؤال">VAR</button>
+      <div class="sj-timer-pill">
+        <button type="button" id="timerToggle" aria-label="إيقاف/استئناف المؤقّت">⏸</button>
+        <span id="timer" role="timer">${timerText}</span>
+        <button type="button" id="timerReset" aria-label="إعادة المؤقّت">↺</button>
+      </div>
+      <span class="sj-points-pill">${showValue} نقطة${game.pitArmed?" · 🕳️":""}</span>
+      <div class="sj-q-body">${specialBody(q,c)}</div>
+      <span class="sj-cat-pill">${esc(c.name)}</span>
+      <button type="button" class="sj-answer-pill" id="showAnswer">الإجابة</button>
+    </section>
+    ${teamSidebar(true,`
+      <div class="sj-q-side-extra">
+        <p class="sj-q-phase" id="timerPhase">${esc(phaseText)}</p>
+        ${wala||t==="lista"?"":`<div class="sj-steal-row"><button id="stealBtn" class="sj-steal-btn">⚡ سرقة الإجابة (١٠ ثواني)</button>
+        <label class="timer-setting">الوقت
+          <select id="answerSec">${[30,60,90].map(v=>`<option value="${v}" ${v===answerSeconds()?"selected":""}>${v}ث</option>`).join("")}</select></label></div>`}
+        ${qState.trapBy!==undefined&&qState.trapBy!==null?`<p class="sj-q-trap">🪤 الفخ مفعّل: السؤال عند ${esc(opp.name)} — إذا ما جاوب صح يخسر ${showValue} نقطة</p>`:""}
+      </div>`)}
+  </div></div>`;
+  if(!wala&&t!=="lista"&&!timer.id)startAnswerTimer(answerSeconds(),"answer");
+  const toggle=$("#timerToggle");
+  if(toggle)toggle.onclick=()=>{timer.running=!timer.running;
+    toggle.textContent=timer.running?"⏸":"▶";};
+  const reset=$("#timerReset");
+  if(reset)reset.onclick=()=>{
+    if(wala&&qState.phase==="playing"){renderQuestion();startCountdown(90);}
+    else if(t==="lista"&&qState.started){renderQuestion();startCountdown(30);}
+    else{startAnswerTimer(answerSeconds(),"answer");renderQuestion();}};
+  const steal=$("#stealBtn");
+  if(steal)steal.onclick=()=>{startAnswerTimer(10,"steal");renderQuestion();
+    toast("⚡ ١٠ ثواني لسرقة الإجابة: "+opp.name);};
+  const secSel=$("#answerSec");
+  if(secSel)secSel.onchange=e=>{try{localStorage.setItem("habwa-answer-sec",e.target.value);}catch(err){}
+    startAnswerTimer(answerSeconds(),"answer");renderQuestion();};
+  bindGameTopControls(()=>{qState=null;stopTimer();
+    if(histDepth>0)history.back();else nav("board");});
+  $("#reportBtn").onclick=()=>openVarReport(q,c);
   $("#showAnswer").onclick=()=>nav("answer");
   // ولا كلمة
   const qrB=$("#qrBtn");if(qrB)qrB.onclick=()=>showQR(q);
@@ -844,18 +948,21 @@ function renderQuestion(){
       const[moved]=qState.order.splice(from,1);qState.order.splice(to,0,moved);renderQuestion();};});
   const pass=$("#passTurn");if(pass)pass.onclick=()=>{
     game.turn=1-game.turn;persistGame();toast("الدور الآن: "+game.teams[game.turn].name);renderQuestion();};
-  // اللستة
-  const refJoin=$("#refJoin");if(refJoin)refJoin.onclick=()=>{
-    qState.refereeJoined=true;toast("⚖️ انضم الحكم — جاهز للبدء");renderQuestion();};
+  // اللستة (بدون QR — المضيف يعلّم على الإجابات)
   const listaStart=$("#listaStart");if(listaStart)listaStart.onclick=()=>{
-    if(!qState.refereeJoined)return toast("الحكم لم ينضم بعد");
     qState.started=true;renderQuestion();startCountdown(30);};
+  $$("[data-lista-check]").forEach(cb=>cb.onchange=()=>{
+    const i=+cb.dataset.listaCheck;
+    qState.checked=cb.checked?[...new Set([...qState.checked,i])]
+      :qState.checked.filter(x=>x!==i);
+    const el=$("#listaCount");if(el)el.textContent=qState.checked.length;
+    cb.closest(".lista-item").classList.toggle("on",cb.checked);});
   $$("[data-use-life]").forEach(b=>b.onclick=()=>{const id=b.dataset.useLife;
     cur.usedLifelines.push(id);persistGame();
     if(id==="trap"||id==="deduct"){qState.trapBy=game.turn;
-      toast("🪤 الفخ: السؤال انتقل إلى "+opp.name+" — إذا ما جاوب صح يخسر نقاطه");}
-    else if(id==="bench")toast("🪑 استريح: أقوى لاعب عند "+opp.name+" خارج هذا السؤال");
-    else if(id==="double")toast("↔️ جاوب جوابين: عندكم فرصتين للإجابة");
+      toast("🪤 الفخ: السؤال عند "+opp.name);}
+    else if(id==="bench")toast("🪑 استريح: لاعب من "+opp.name+" خارج السؤال");
+    else if(id==="double")toast("↔️ جاوب جوابين: فرصتين للإجابة");
     else if(id==="call")toast("📞 اتصال بصديق: اتصلوا بصديقكم الآن");
     else toast("تم تفعيل وسيلة المساعدة");
     renderQuestion();});
@@ -874,8 +981,8 @@ function answerSpecial(q,c){
       <div><h3>الترتيب الصحيح</h3>${items.map((it,pos)=>
         `<p>${pos+1}. ${esc(it)}</p>`).join("")}</div></div>`;
   }
-  if(t==="lista")return `<div class="ref-list answer-list">${(q.items||[]).map(it=>
-    `<span class="ref-item"><span>${esc(it)}</span></span>`).join("")}</div>`;
+  if(t==="lista")return `<div class="lista-answer-list">${(q.items||[]).map(it=>
+    `<span class="lista-answer-item">${esc(it)}</span>`).join("")}</div>`;
   if(t==="blur")return q.qImage?`<img class="media" src="${esc(q.qImage)}" alt="الصورة واضحة">`:"";
   if(t==="nodots")return `<p class="muted">النص الأصلي بالنقاط:</p>`;
   if(t==="wordtypes"){
@@ -898,24 +1005,34 @@ function renderAnswer(){
   // قد تكون محفوظة كصورة سؤال، فنعرضها هنا إن لم توجد صورة إجابة
   const wala=isWalaQuestion(q,c);
   const answerMedia=qMedia(q,"a")||(wala?qMedia(q,"q"):"");
-  const showValue=qState.type==="blur"?qState.value:current.points;
-  app.innerHTML=`<div class="question-page answer-page"><div class="row spread q-topbar">
-    <span class="sj2-top-start"><img class="sj2-logo" src="assets/logo-orange.png" alt="حبوة"></span>
-    <span class="muted q-cat-label">الإجابة · ${esc(c.name)}</span>${gameTopControls()}</div><section class="card question-card">
-    <span class="points-badge">${showValue} نقطة</span>
-    ${answerSpecial(q,c)}${answerMedia}<p class="qtext">${esc(q.answer)}</p>
-    ${q.name?`<p class="name" style="font-size:1.6rem;font-weight:900">${esc(q.name)}</p>`:""}
-    <div class="row" style="justify-content:center"><button id="backQ">↩️ عودة للسؤال</button>
-    <button class="btn-primary" id="whoBtn">🏆 أي فريق؟</button></div></section></div>`;
-  bindGameTopControls(()=>{qState=null;stopTimer();nav("board");});
-  $("#backQ").onclick=()=>nav("question");
-  $("#whoBtn").onclick=()=>{
-    app.innerHTML=`<h1 class="section-title" style="text-align:center">من أجاب صح؟</h1>
-    <div class="grid two">${game.teams.map((t,i)=>`
-      <button class="card ${i===0?"team-a":"team-b"}" data-winner="${i}" style="font-size:1.6rem;padding:2rem">
-      ${i===0?"🟢":"🔴"} ${esc(t.name)}<br><span class="muted">${t.score} نقطة</span></button>`).join("")}</div>
-    <div class="cta"><button class="btn-ghost" data-winner="-1">لا أحد</button></div>`;
-    $$("[data-winner]").forEach(b=>b.onclick=()=>award(+b.dataset.winner));};
+  const awardMode=!!qState.awardMode;
+  app.innerHTML=`<div class="sj-qpage">
+  ${sjGameTop()}
+  <div class="sj-q-main">
+    <section class="sj-q-frame" aria-label="الإجابة">
+      <div class="sj-q-body sj-a-body">
+      ${awardMode?`
+        <h2 class="sj-award-title">من أجاب صح؟</h2>
+        <div class="sj-award-grid">${game.teams.map((t,i)=>`
+          <button type="button" class="sj-award-team ${i===game.turn?"cur":""}" data-winner="${i}">
+            ${esc(t.name)}<span>${t.score} نقطة</span></button>`).join("")}</div>
+        <button type="button" class="sj-award-none" data-winner="-1">لا أحد</button>`
+      :`${answerSpecial(q,c)}
+        <p class="qtext sj-q-text">${esc(q.answer)}</p>
+        ${q.name&&q.name!==q.answer?`<p class="sj-answer-name">${esc(q.name)}</p>`:""}
+        ${answerMedia}`}
+      </div>
+      <button type="button" class="sj-backq-pill" id="backQ">ارجع للسؤال <span aria-hidden="true">›</span></button>
+      ${awardMode?"":`<button type="button" class="sj-answer-pill" id="whoBtn">أي فريق ؟</button>`}
+    </section>
+    ${teamSidebar(false)}
+  </div></div>`;
+  bindGameTopControls(()=>{qState=null;stopTimer();
+    if(histDepth>=2)history.go(-2);else nav("board");});
+  $("#backQ").onclick=()=>{qState.awardMode=false;goBack();};
+  const who=$("#whoBtn");
+  if(who)who.onclick=()=>{qState.awardMode=true;renderAnswer();};
+  $$("[data-winner]").forEach(b=>b.onclick=()=>award(+b.dataset.winner));
 }
 function award(teamIndex){
   const cell=game.board[current.catId][current.index];cell.used=true;
@@ -964,7 +1081,7 @@ function renderWinner(){
 
 // ── History ──────────────────────────────────────────────────────
 function renderHistory(){
-  app.innerHTML=`<h1 class="section-title">ألعابي</h1><p class="muted">تقدر تعيد أي لعبة لعبتها، بدون خصم من الرصيد</p>
+  app.innerHTML=`<div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button><h1 class="section-title">ألعابي</h1></div><p class="muted">تقدر تعيد أي لعبة لعبتها، بدون خصم من الرصيد</p>
   ${S.currentGame&&!S.currentGame.finished?`<section class="card"><strong>لعبة جارية</strong>
     <p class="muted">${S.currentGame.teams.map(t=>esc(t.name)+" "+t.score).join(" × ")}</p>
     <button class="btn-primary" id="resumeBtn">▶️ استئناف</button></section>`:""}
@@ -981,15 +1098,18 @@ function renderHistory(){
 
 // ── Admin ────────────────────────────────────────────────────────
 function renderAdmin(){
+  ensureState();
   const tabs=[["questions","❓ الأسئلة"],["categories","🗂️ الفئات"],["bulk","📦 استيراد جماعي"],
-              ["ai","🤖 توليد AI"],["codes","🎟️ أكواد التفعيل"],["cloud","☁️ السحابة والنسخ"]];
-  app.innerHTML=`<h1 class="section-title">لوحة التحكم</h1>
+              ["ai","🤖 توليد AI"],["codes","🎟️ أكواد التفعيل"],
+              ["reports","🚩 بلاغات VAR"+(S.reports.length?" ("+S.reports.length+")":"")],
+              ["cloud","☁️ السحابة والنسخ"]];
+  app.innerHTML=`<div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button><h1 class="section-title">لوحة التحكم</h1></div>
   <div class="tabs">${tabs.map(([id,label])=>`
     <button data-tab="${id}" class="${adminTab===id?"active":""}">${label}</button>`).join("")}</div>
   <div id="adminBody"></div>`;
   $$("[data-tab]").forEach(b=>b.onclick=()=>{adminTab=b.dataset.tab;renderAdmin();});
   setTimeout(()=>bindUploads(),0);
-  ({questions:adminQuestions,categories:adminCategories,bulk:adminBulk,ai:adminAI,codes:adminCodes,cloud:adminCloud}[adminTab])();
+  ({questions:adminQuestions,categories:adminCategories,bulk:adminBulk,ai:adminAI,codes:adminCodes,reports:adminReports,cloud:adminCloud}[adminTab]||adminQuestions)();
 }
 function catOptions(sel){return S.categories.map(c=>
   `<option value="${c.id}" ${c.id===sel?"selected":""}>${esc(c.icon||"")} ${esc(c.name)}</option>`).join("");}
@@ -1035,7 +1155,7 @@ function adminQuestions(){
       <td>${esc(q.answer)}</td>
       <td>${[q.qImage&&"🖼️",q.qVideo&&"🎬",q.qAudio&&"🔊",q.aImage&&"🖼️✓"].filter(Boolean).join(" ")||"—"}</td>
       <td><div class="row"><button data-edit-q="${q.id}">✏️</button>
-      <button data-qr-q="${q.id}">📱 QR</button><button data-del-q="${q.id}">🗑️</button></div></td></tr>`).join("")}
+      ${isWalaQuestion(q)?`<button data-qr-q="${q.id}">📱 QR</button>`:""}<button data-del-q="${q.id}">🗑️</button></div></td></tr>`).join("")}
     </tbody></table>${list.length>300?'<p class="muted">يعرض أول 300 — استخدم البحث/التصفية</p>':""}</section>`;
   $("#adminCat").onchange=e=>{adminCat=e.target.value;adminQuestions();};
   $("#adminSearch").oninput=e=>{adminSearch=e.target.value;
@@ -1211,6 +1331,32 @@ function adminCodes(){
     await save();adminCodes();});
   $("#resetPlayed").onclick=async()=>{S.played=[];await save();toast("تم تصفير السجل");adminCodes();};
 }
+function adminReports(){
+  ensureState();
+  $("#adminBody").innerHTML=`<section class="card"><h3>🚩 بلاغات VAR (${S.reports.length})</h3>
+  <p class="muted">بلاغات أخطاء الأسئلة من زر VAR في شاشة السؤال. عدّل السؤال من تبويب الأسئلة ثم احذف البلاغ.</p>
+  ${S.reports.map(r=>`<div class="var-report">
+    <div class="row spread"><strong>${esc(r.category||"")} · ${r.points||""} نقطة</strong>
+    <span class="muted">${new Date(r.date).toLocaleString("ar")}</span></div>
+    <p>${esc(r.text||"")}</p>
+    <p class="muted">الإجابة الحالية: ${esc(r.answer||"")}</p>
+    ${r.note?`<p>📝 ${esc(r.note)}</p>`:""}
+    <div class="row"><button data-report-edit="${esc(r.qid||"")}">✏️ تعديل السؤال</button>
+    <button data-report-del="${esc(r.id)}">🗑️ حذف البلاغ</button></div></div>`).join("")
+    ||'<p class="muted">لا بلاغات بعد</p>'}
+  ${S.reports.length?'<button id="reportsClear" style="margin-top:1rem">مسح كل البلاغات</button>':""}
+  </section>`;
+  $$("[data-report-del]").forEach(b=>b.onclick=async()=>{
+    S.reports=S.reports.filter(r=>r.id!==b.dataset.reportDel);
+    await save();renderAdmin();});
+  $$("[data-report-edit]").forEach(b=>b.onclick=()=>{
+    adminTab="questions";adminSearch="";adminCat="all";renderAdmin();
+    setTimeout(()=>{const btn=document.querySelector(`[data-edit-q="${b.dataset.reportEdit}"]`);
+      if(btn)btn.click();else toast("السؤال غير موجود (ربما حُذف)");},60);});
+  const clear=$("#reportsClear");
+  if(clear)clear.onclick=async()=>{if(!confirm("مسح كل بلاغات VAR؟"))return;
+    S.reports=[];await save();renderAdmin();};
+}
 function adminCloud(){
   $("#adminBody").innerHTML=`<section class="card"><h3>☁️ البيانات والسحابة</h3>
   <p>المزوّد الحالي: <strong>${esc(HabwahDB.adapter.name)}</strong> ·
@@ -1234,54 +1380,185 @@ function adminCloud(){
     S=await HabwahDB.reset().then(()=>HabwahDB.state);toast("تمت الإعادة");renderAdmin();};
 }
 
-// ── Firebase auth UI ─────────────────────────────────────────────
-function renderAuth(detail){
-  const btn=$("#authBtn"),st=$("#authStatus"),badge=$("#cloudBadge");
-  if(!btn)return;
-  const user=detail?detail.user:(HabwahDB.user?{
-    displayName:HabwahDB.user.displayName||"",email:HabwahDB.user.email||""}:null);
-  const status=detail?detail.status:HabwahDB.status;
-  if(user){btn.textContent="تسجيل الخروج";
-    st.textContent="👤 "+(user.displayName||user.email||"مسجّل");
-    badge.textContent="☁️ Firebase · متزامن";}
-  else{btn.textContent="تسجيل دخول Google";
-    st.textContent=status==="offline"?"غير متصل — يعمل محلياً":"غير مسجّل — يعمل محلياً";
-    badge.textContent="☁️ Firebase · محلي مؤقتاً";}
+// ── Header account + Firebase auth UI ────────────────────────────
+let accountTab="profile";
+function googleUser(detail){
+  if(detail&&detail.user)return detail.user;
+  return HabwahDB.user?{displayName:HabwahDB.user.displayName||"",
+    email:HabwahDB.user.email||"",photoURL:HabwahDB.user.photoURL||""}:null;
 }
-$("#authBtn").onclick=async()=>{
-  const btn=$("#authBtn");btn.disabled=true;
-  try{
-    if(HabwahDB.user){await HabwahDB.signOut();toast("تم تسجيل الخروج — البيانات محفوظة محلياً");}
-    else{await HabwahDB.signIn();toast("تم تسجيل الدخول والمزامنة مع Firebase ☁️");}
-  }catch(e){console.warn(e);const code=(e&&e.code)||"unknown";const msg=(e&&e.message)||String(e);
-    toast(`تعذّر تسجيل الدخول (${code}): ${msg} — التطبيق يعمل محلياً`,9000);}
-  btn.disabled=false;renderAuth();};
+function profileName(user){
+  ensureState();const pr=S.profile||{};
+  const edited=[pr.firstName,pr.lastName].filter(Boolean).join(" ").trim();
+  return edited||(user&&(user.displayName||user.email))||"ضيف حبوة";
+}
+function avatarHTML(user,cls){
+  ensureState();const src=(S.profile&&S.profile.avatar)||(user&&user.photoURL)||"";
+  if(src)return `<img class="${cls||"hdr-avatar"}" src="${esc(src)}" alt="">`;
+  return `<span class="${cls||"hdr-avatar"} hdr-avatar-fallback" aria-hidden="true">👤</span>`;
+}
+function renderAuth(detail){
+  const area=$("#authArea"),badge=$("#cloudBadge");
+  if(!area)return;
+  const user=googleUser(detail);
+  const status=detail?detail.status:HabwahDB.status;
+  if(badge)badge.textContent=user?"☁️ متزامن":"☁️ محلي";
+  if(user){
+    area.innerHTML=`<div class="hdr-account">
+      <button type="button" id="accountMenuBtn" class="hdr-account-btn" aria-haspopup="menu" aria-expanded="false">
+        ${avatarHTML(user)}<span class="hdr-name">${esc(profileName(user))}</span>
+      </button>
+      <div id="accountMenu" class="account-menu hidden" role="menu">
+        <button data-nav="account" role="menuitem">حسابي</button>
+        <button data-nav="history" role="menuitem">ألعابي</button>
+        <button data-nav="admin" role="menuitem">لوحة التحكم</button>
+        <button id="signOutBtn" role="menuitem"><span aria-hidden="true">⎋</span> خروج</button>
+      </div></div>`;
+    const btn=$("#accountMenuBtn"),menu=$("#accountMenu");
+    btn.onclick=e=>{e.stopPropagation();
+      const open=menu.classList.toggle("hidden")===false;
+      btn.setAttribute("aria-expanded",String(open));};
+    $("#signOutBtn").onclick=async()=>{
+      menu.classList.add("hidden");
+      try{await HabwahDB.signOut();toast("تم تسجيل الخروج — البيانات محفوظة محلياً");}
+      catch(e){toast("تعذّر تسجيل الخروج");}
+      renderAuth();};
+  }else{
+    area.innerHTML=`<div class="hdr-signin">
+      <button type="button" id="signInBtn" class="hdr-signin-btn">تسجيل الدخول</button>
+      <span class="hdr-signin-sep" aria-hidden="true">|</span>
+      <button type="button" id="signUpBtn" class="hdr-signin-btn">إنشاء حساب جديد</button>
+      <span class="hdr-sync-note">${status==="offline"?"يعمل محلياً":""}</span></div>`;
+    const doSignIn=async()=>{
+      const btns=$$(".hdr-signin-btn");btns.forEach(b=>b.disabled=true);
+      try{await HabwahDB.signIn();toast("تم تسجيل الدخول والمزامنة مع Firebase ☁️");}
+      catch(e){console.warn(e);const code=(e&&e.code)||"unknown";
+        toast(`تعذّر تسجيل الدخول (${code}) — التطبيق يعمل محلياً`,7000);}
+      renderAuth();};
+    $("#signInBtn").onclick=doSignIn;
+    $("#signUpBtn").onclick=doSignIn;
+  }
+}
+document.addEventListener("click",e=>{
+  const menu=$("#accountMenu");
+  if(menu&&!menu.classList.contains("hidden")&&!e.target.closest(".hdr-account"))
+    menu.classList.add("hidden");
+  if(e.target.closest("#accountMenu [data-nav]")&&menu)menu.classList.add("hidden");
+});
+// Header pills: buy / gifts / SAR → activation flow (or create game)
+function headerPills(){
+  const buy=$("#buyBtn"),gift=$("#giftBtn"),sar=$("#sarBtn");
+  if(buy)buy.onclick=()=>{ensureState();
+    if(S.activation.enabled)openActivation();
+    else if(gateCheck(false))startSetup();};
+  if(gift)gift.onclick=()=>openActivation();
+  if(sar)sar.onclick=()=>openActivation();
+}
 window.addEventListener("habwah-auth",e=>{
   renderAuth(e.detail);
   if(e.detail&&e.detail.state&&S){S=HabwahDB.state;ensureState();
     if(S.currentGame&&!S.currentGame.finished)game=S.currentGame;
-    if(["home","admin","history"].includes(view))nav(view);}});
+    if(["home","admin","history","account"].includes(view))nav(view);}});
 
-// ── Profile / contact (Lovable) ──────────────────────────────────
-const profileBtn=$("#profileBtn");
-if(profileBtn)profileBtn.onclick=()=>{
-  ensureState();const u=HabwahDB.user;
-  openModal(`<img class="hero-logo" src="assets/logo-orange.png" alt="حبوة"><h2>الملف الشخصي</h2>
-  <p>${u?"👤 "+esc(u.displayName||u.email||"مسجّل دخول"):"غير مسجّل — سجّل دخول Google للمزامنة السحابية"}</p>
-  <p class="muted">رصيد الألعاب الجديدة: <strong>${balance()??"—"}</strong>
-  ${activeCode()?"· الكود: <span dir='ltr'>"+esc(activeCode())+"</span>":""}</p>
-  <p class="muted">${S.categories.length} فئة · ${S.questions.length} سؤال · ${S.history.length} لعبة سابقة</p>
-  <div class="row" style="justify-content:center">
-  <a class="btn-teal" style="padding:.8rem 1.4rem;border-radius:14px;text-decoration:none" href="https://wa.me/966558400522" target="_blank" rel="noreferrer">💬 تواصل معنا</a>
-  <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);};
+// ── حسابي (account page: name editing, avatar, phone) ───────────
+function renderAccount(){
+  ensureState();
+  const user=googleUser(null),pr=S.profile;
+  const countries=[["+966","Saudi Arabia (+966)"],["+965","Kuwait (+965)"],
+    ["+971","UAE (+971)"],["+974","Qatar (+974)"],["+973","Bahrain (+973)"],
+    ["+968","Oman (+968)"],["+20","Egypt (+20)"],["+962","Jordan (+962)"]];
+  app.innerHTML=`<div class="account-page">
+  <div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button></div>
+  <section class="account-card">
+    <div class="account-head">
+      <h1>حسابي</h1>
+      <div class="account-tabs" role="tablist">
+        <button data-acct-tab="password" class="${accountTab==="password"?"active":""}" role="tab">تغيير كلمة المرور</button>
+        <button data-acct-tab="profile" class="${accountTab==="profile"?"active":""}" role="tab">حساب تعريفي</button>
+      </div>
+    </div>
+    ${user?"":`<div class="account-signin-note">
+      <p>أنت غير مسجّل دخول. تقدر تعدّل اسمك محلياً، أو سجّل دخول Google عشان يتزامن حسابك سحابياً.</p>
+      <button class="btn-primary" id="acctSignIn">تسجيل دخول Google</button></div>`}
+    ${accountTab==="password"?`
+    <div class="account-password">
+      <p>تسجيل دخولك في حبوة يتم بحساب Google، فما فيه كلمة مرور خاصة بحبوة.
+      لتغيير كلمة مرور حسابك ادخل إعدادات أمان Google:</p>
+      <a class="btn-primary account-google-link" href="https://myaccount.google.com/security"
+        target="_blank" rel="noreferrer">إعدادات أمان Google</a>
+    </div>`:`
+    <form id="profileForm" class="account-form">
+      <div class="account-avatar-wrap">
+        ${avatarHTML(user,"account-avatar")}
+        <button type="button" id="avatarBtn" class="avatar-cam" aria-label="تغيير الصورة">📷</button>
+        <input type="file" id="avatarFile" accept="image/*" hidden>
+        <strong class="account-display-name">${esc(profileName(user))}</strong>
+        ${user&&user.email?`<span class="muted" dir="ltr">${esc(user.email)}</span>`:""}
+      </div>
+      <div class="account-fields">
+        <label>الاسم الأول<input name="firstName" value="${esc(pr.firstName||"")}" placeholder="الاسم الأول" autocomplete="given-name"></label>
+        <label>الاسم الأخير<input name="lastName" value="${esc(pr.lastName||"")}" placeholder="الاسم الأخير" autocomplete="family-name"></label>
+        <label>رقم الجوال<input name="phone" value="${esc(pr.phone||"")}" placeholder="5xxxxxxxx" inputmode="tel" autocomplete="tel-national"></label>
+        <label>الدولة<select name="country">${countries.map(([code,label])=>
+          `<option value="${code}" ${pr.country===code?"selected":""}>${label}</option>`).join("")}</select></label>
+      </div>
+      <div class="account-save-row">
+        <button class="btn-primary" type="submit">💾 حفظ</button>
+        <span class="muted">رصيد الألعاب: ${balance()??"—"} · ${S.categories.length} فئة · ${S.questions.length} سؤال</span>
+      </div>
+    </form>`}
+  </section></div>`;
+  $$("[data-acct-tab]").forEach(b=>b.onclick=()=>{accountTab=b.dataset.acctTab;renderAccount();});
+  const si=$("#acctSignIn");
+  if(si)si.onclick=async()=>{si.disabled=true;
+    try{await HabwahDB.signIn();toast("تم تسجيل الدخول والمزامنة ☁️");}
+    catch(e){toast("تعذّر تسجيل الدخول — تقدر تعدّل محلياً");}
+    renderAuth();renderAccount();};
+  const form=$("#profileForm");
+  if(form){
+    let pendingAvatar=pr.avatar||"";
+    $("#avatarBtn").onclick=()=>$("#avatarFile").click();
+    $("#avatarFile").onchange=e=>{
+      const f=e.target.files[0];if(!f)return;
+      const reader=new FileReader();
+      reader.onload=()=>{const img=new Image();
+        img.onload=()=>{const c=document.createElement("canvas");
+          const side=Math.min(img.width,img.height),out=256;
+          c.width=out;c.height=out;
+          c.getContext("2d").drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,out,out);
+          pendingAvatar=c.toDataURL("image/jpeg",.82);
+          const av=$(".account-avatar");
+          if(av&&av.tagName==="IMG")av.src=pendingAvatar;
+          else renderAccountAvatarPreview(pendingAvatar);
+          toast("تم اختيار الصورة — اضغط حفظ");};
+        img.src=reader.result;};
+      reader.readAsDataURL(f);};
+    function renderAccountAvatarPreview(src){
+      const wrap=$(".account-avatar-wrap");if(!wrap)return;
+      const old=$(".account-avatar",wrap);
+      const img=document.createElement("img");
+      img.className="account-avatar";img.src=src;img.alt="";
+      if(old)old.replaceWith(img);}
+    form.onsubmit=async e=>{e.preventDefault();
+      const f=Object.fromEntries(new FormData(form));
+      S.profile={firstName:(f.firstName||"").trim(),lastName:(f.lastName||"").trim(),
+        phone:(f.phone||"").trim(),country:f.country||"+966",avatar:pendingAvatar};
+      await save();renderAuth();renderAccount();
+      toast("تم حفظ حسابك ✓");};
+  }
+}
 
 // ── Boot ─────────────────────────────────────────────────────────
 (async function boot(){
   S=await HabwahDB.init();ensureState();initTheme();
-  renderAuth();
+  renderAuth();headerPills();
   const params=new URLSearchParams(location.search);
-  if(params.get("reveal")){document.body.classList.add("game-mode");renderReveal(params);return;}
+  if(params.get("reveal")){document.body.classList.add("game-mode");
+    // Seed a home entry beneath the deep link: back → Habwah home
+    try{history.replaceState({view:"home"},"",location.pathname);
+      history.pushState({view:"reveal"},"",location.pathname+location.search);histDepth=1;}catch(e){}
+    view="reveal";renderReveal(params);return;}
   if(S.currentGame&&!S.currentGame.finished)game=S.currentGame;
-  nav("home");
+  nav("home",{replace:true});
 })();
 })();
