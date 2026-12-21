@@ -149,6 +149,8 @@ function ensureState(){if(!S)return;S.activation=S.activation||{enabled:false,co
   if(!isOwner())S.credit=S.credit||{games:0};
   ensureTrial();
   S.reports=S.reports||[];
+  const frozenContent=!!currentUser()&&!isOwner();
+  if(frozenContent)return;
   // Seed v2: merge newly added categories (ولا كلمة كروية/مطاعم السعودية/
   // قصص الأنبياء) into existing cloud/local state once, without wiping data
   if(!S.seedV2&&window.HABWAH_SEED){let added=false;
@@ -355,7 +357,16 @@ function bindUploads(root){
 
 function toast(msg,ms){const t=$("#toast");t.textContent=msg;t.classList.add("show");
   clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),ms||3200);}
-async function save(){try{await HabwahDB.save();}catch(e){toast(e.message);}}
+let _saveFailToastAt=0;
+async function save(){
+  try{
+    const ok=await HabwahDB.save();
+    if(ok===false&&currentUser()&&Date.now()-_saveFailToastAt>15000){
+      _saveFailToastAt=Date.now();
+      toast("⚠️ تعذّرت المزامنة السحابية — تأكد من الإنترنت، ولن تبدأ لعبة جديدة حتى تنجح المزامنة",5000);}
+    return ok!==false;
+  }catch(e){toast(e.message);return false;}
+}
 const catById=(id)=>S.categories.find(c=>c.id===id);
 const qsOf=(catId)=>S.questions.filter(q=>q.categoryId===catId);
 function mediaHTML(url,kind,label){
@@ -382,7 +393,16 @@ function revealURL(q){
   return location.href.split("#")[0].split("?")[0]+"?"+p.toString();
 }
 function qrImageURL(q,size){
-  return `https://api.qrserver.com/v1/create-qr-code/?size=${size||320}x${size||320}&margin=8&data=${encodeURIComponent(revealURL(q))}`;
+  // يُولَّد الباركود محلياً في المتصفح (js/qrcode.js): رابط الكشف يحمل
+  // الاسم والصورة السرّيين، فلا يُرسل لأي خدمة خارجية أبداً.
+  try{
+    const qr=qrcode(0,"M");
+    qr.addData(revealURL(q));
+    qr.make();
+    const target=size||320;
+    const cell=Math.max(2,Math.floor(target/(qr.getModuleCount()+8)));
+    return qr.createDataURL(cell,cell*4);
+  }catch(e){return "";}
 }
 const WALA_INSTRUCTIONS=`<p class="muted">🤫 محتوى سري: اختاروا شخصاً واحداً فقط ليمسح الباركود بجوالـه، وهو الوحيد المسموح له برؤية الصورة والاسم — دون أن ينطق ولا كلمة! بقية اللاعبين يخمّنون من تمثيله.</p>`;
 function showQR(q){
@@ -730,14 +750,16 @@ function renderSetup(){
     if(setup.lifelines.includes(id))setup.lifelines=setup.lifelines.filter(x=>x!==id);
     else if(setup.lifelines.length<3)setup.lifelines.push(id);else return toast("اختر 3 وسائل فقط");
     renderSetup();});
-  $("#startBtn").onclick=()=>{syncTeams();
+  $("#startBtn").onclick=async()=>{syncTeams();
     if(setup.cats.length!==6)return toast("اختر 6 فئات أولاً");
     if(setup.lifelines.length!==3)return toast("اختر 3 وسائل مساعدة");
     if(setup.teams.some(t=>!t.name.trim()))return toast("اكتب اسمي الفريقين");
     if(!gateCheck(setup.replay))return;
     const lacking=setup.cats.filter(id=>qsOf(id).length<6);
     if(lacking.length)return toast("فئات تحتاج 6 أسئلة على الأقل: "+lacking.map(id=>catById(id).name).join("، "));
-    newGame();};
+    const btn=$("#startBtn");btn.disabled=true;btn.textContent="جارٍ التأكد من حسابك…";
+    const started=await newGame();
+    if(!started){btn.disabled=false;btn.textContent="ابدأ اللعب";}};
 }
 function pickQuestions(catId){
   ensureState();
@@ -775,7 +797,7 @@ function pickTrialQuestions(catId){
   });
   return {cells,fixed};
 }
-function newGame(){
+async function newGame(){
   game={id:uid("game"),name:(setup.gameName||"").trim(),date:new Date().toISOString(),cats:[...setup.cats],
     teams:setup.teams.map(t=>({name:t.name.trim(),players:t.players.split("\n").map(s=>s.trim()).filter(Boolean),
       score:0,lifelines:[...setup.lifelines],usedLifelines:[]})),
@@ -801,8 +823,40 @@ function newGame(){
     setup.cats.forEach(id=>{game.board[id]=pickQuestions(id);});
   }
   game.board&&Object.values(game.board).flat().forEach(c=>{if(!S.played.includes(c.qid))S.played.push(c.qid);});
-  S.currentGame=game;save();nav("board");
+  S.currentGame=game;
+  // Fail closed: signed-in non-owner game starts only after the
+  // entitlement consumption is confirmed in Firestore. Local-only
+  // mode must never grant a game (trial would not persist).
+  if(currentUser()&&!isOwner()&&!setup.replay){
+    try{
+      await HabwahDB.startGameCloud(creditKind);
+    }catch(e){
+      // Roll back local consumption; cloud is source of truth.
+      if(creditKind==="trial"){S.trialGamesLeft=Math.min(1,(Number(S.trialGamesLeft)||0)+1);
+        S.trial.gamesLeft=S.trialGamesLeft;S.trial.used=S.trialGamesLeft<=0;}
+      if(creditKind==="credit"){S.creditGames=(Number(S.creditGames)||0)+1;S.credit.games=S.creditGames;}
+      S.currentGame=null;game=null;
+      const used=e&&(e.code==="trial-used"||e.code==="no-credit"||e.code==="entitlement-mismatch");
+      openModal(`<h2>⚠️ ما قدرنا نبدأ اللعبة</h2>
+      <p class="muted">${used
+        ?"انتهت لعبتك التجريبية أو رصيدك في حسابك السحابي. فعّل كود لعب أو اشتر باقة عشان تكمل."
+        :"تعذّرت المزامنة السحابية لحسابك، فما بدأنا اللعبة عشان ما يضيع حقك. تأكد من الإنترنت وحاول مرة ثانية."}</p>
+      <div class="row" style="justify-content:center">
+      <button class="btn-primary" id="startFailRetry">حاول مرة ثانية</button>
+      <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
+      $("#startFailRetry").onclick=async()=>{
+        closeModal();
+        const ok=await HabwahDB.syncNow().catch(()=>false);
+        ensureState();renderSetup();
+        toast(ok?"تمت المزامنة ✓ جرّب تبدأ اللعب الحين":"لسا تعذّرت المزامنة — تأكد من الإنترنت");};
+      return false;
+    }
+  }else{
+    await save();
+  }
+  nav("board");
   toast("دور "+game.teams[game.turn].name);
+  return true;
 }
 
 // ── Board / score ────────────────────────────────────────────────
@@ -1705,7 +1759,7 @@ function authErrorArabic(e){
   const map={
     "auth/email-already-in-use":"هذا البريد مسجّل من قبل — سجّل دخولك أو استعد كلمة المرور",
     "auth/invalid-email":"صيغة البريد الإلكتروني غير صحيحة",
-    "auth/weak-password":"كلمة المرور ضعيفة — استخدم 6 أحرف على الأقل",
+    "auth/weak-password":"كلمة المرور ضعيفة — "+PASSWORD_HINT,
     "auth/user-not-found":"ما لقينا حساب بهذا البريد — أنشئ حساباً جديداً",
     "auth/wrong-password":"كلمة المرور غير صحيحة",
     "auth/invalid-credential":"البريد أو كلمة المرور غير صحيحة",
@@ -1727,7 +1781,7 @@ function renderVerifyBanner(user){
     header.after(bar);
   }
   bar.innerHTML=`<span>📧 بريدك غير مؤكّد بعد — أرسلنا رسالة تحقق إلى
-    <strong dir="ltr">${esc(user.email||"")}</strong>. تقدر تلعب، بس أكّد بريدك عشان ما يضيع حسابك.</span>
+    <strong dir="ltr">${esc(user.email||"")}</strong>. أكّد بريدك عشان تبدأ لعبتك التجريبية المجانية وما يضيع حسابك.</span>
     <button type="button" id="resendVerifyBtn">إعادة إرسال رسالة التحقق</button>`;
   $("#resendVerifyBtn").onclick=async e=>{
     e.target.disabled=true;
@@ -1797,6 +1851,44 @@ function openAuth(mode,msg){
   authState.done="";
   if(view==="auth")renderAuthPage();else nav("auth");
 }
+function passwordStrength(pw){
+  pw=String(pw||"");
+  let score=0;
+  if(pw.length>=10)score++;
+  if(pw.length>=14)score++;
+  if(/[a-z]/.test(pw)&&/[A-Z]/.test(pw))score++;
+  if(/\d/.test(pw))score++;
+  if(/[^A-Za-z0-9]/.test(pw))score++;
+  if(/^(.)\1+$/.test(pw)||/^(123456|password|qwerty|111111|000000)/i.test(pw))score=0;
+  return score; // 0..5
+}
+function passwordOk(pw){
+  pw=String(pw||"");
+  return pw.length>=10&&/[A-Za-z]/.test(pw)&&/\d/.test(pw)
+    &&(/[A-Z]/.test(pw)||/[^A-Za-z0-9]/.test(pw))&&passwordStrength(pw)>=3;
+}
+const PASSWORD_HINT="اختر كلمة مرور قوية ما استخدمتها قبل: 10 أحرف على الأقل، فيها حروف وأرقام وحرف كبير أو رمز. إذا حذّرك المتصفح إن كلمة المرور مسرّبة، غيّرها فوراً ولا تستخدمها هنا.";
+function bindPasswordTools(root){
+  $$("[data-pw-toggle]",root||document).forEach(btn=>{
+    btn.onclick=()=>{
+      const input=btn.closest("label").querySelector("input[type=password],input[data-pw]");
+      if(!input)return;
+      input.type=input.type==="password"?"text":"password";
+      input.dataset.pw="1";
+      btn.textContent=input.type==="password"?"👁️ إظهار":"🙈 إخفاء";
+    };});
+  $$("[data-pw-meter]",root||document).forEach(input=>{
+    const meter=input.closest("label").querySelector(".pw-meter i");
+    const label=input.closest("label").querySelector(".pw-meter-label");
+    const update=()=>{
+      const sc=passwordStrength(input.value);
+      if(meter){meter.style.width=(sc*20)+"%";
+        meter.style.background=sc<=1?"#e63329":sc<=2?"#f59e0b":sc<=3?"#eab308":"#00a651";}
+      if(label)label.textContent=!input.value?"":sc<=1?"ضعيفة جداً":sc<=2?"ضعيفة":sc<=3?"متوسطة":sc<=4?"قوية":"قوية جداً";
+    };
+    input.addEventListener("input",update);update();
+  });
+}
 function renderAuthPage(){
   ensureState();
   const signup=authState.mode==="signup";
@@ -1824,8 +1916,13 @@ function renderAuthPage(){
       <label>البريد الإلكتروني<input name="email" type="email" dir="ltr"
         value="${esc(authState.email)}" placeholder="you@example.com"
         autocomplete="email" required></label>
-      <label>كلمة المرور<input name="password" type="password" dir="ltr"
-        placeholder="••••••••" autocomplete="${signup?"new-password":"current-password"}" required></label>
+      <label>كلمة المرور<span class="pw-row"><input name="password" type="password" dir="ltr"
+        placeholder="••••••••" autocomplete="${signup?"new-password":"current-password"}"
+        ${signup?'data-pw-meter="1"':""} required>
+        <button type="button" class="pw-toggle" data-pw-toggle>👁️ إظهار</button></span>
+        ${signup?`<span class="pw-meter"><i></i></span>
+        <span class="pw-meter-label muted"></span>
+        <span class="muted pw-hint">${PASSWORD_HINT}</span>`:""}</label>
       ${signup?`<label>تأكيد كلمة المرور<input name="password2" type="password" dir="ltr"
         placeholder="••••••••" autocomplete="new-password" required></label>
       <label>رقم الجوال (اختياري)<span class="phone-row">
@@ -1850,6 +1947,7 @@ function renderAuthPage(){
   </section></div>`;
   const errBox=$("#authError");
   const fail=(m)=>{errBox.textContent=m;};
+  bindPasswordTools(app);
   const termsOk=()=>!needTerms||($("#termsCheck")&&$("#termsCheck").checked);
   const syncForm=()=>{
     const f=$("#authForm");if(!f)return;
@@ -1902,7 +2000,8 @@ function renderAuthPage(){
     const email=String(d.email||"").trim(),password=String(d.password||"");
     if(signup&&!String(d.name||"").trim())return fail("اكتب اسمك");
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail("صيغة البريد الإلكتروني غير صحيحة");
-    if(password.length<6)return fail("كلمة المرور لازم تكون 6 أحرف على الأقل");
+    if(signup&&!passwordOk(password))return fail(PASSWORD_HINT);
+    if(!signup&&password.length<6)return fail("كلمة المرور لازم تكون 6 أحرف على الأقل");
     if(signup&&password!==String(d.password2||""))return fail("كلمتا المرور غير متطابقتين");
     if(!termsOk())return fail("لازم توافق على الشروط والأحكام وسياسة الخصوصية أولاً");
     const btn=$(".auth-submit");btn.disabled=true;
@@ -2056,8 +2155,12 @@ function renderAccount(){
         <form id="passwordForm" class="auth-form" style="text-align:start">
           <label>كلمة المرور الحالية<input name="current" type="password" dir="ltr"
             autocomplete="current-password" required></label>
-          <label>كلمة المرور الجديدة<input name="next" type="password" dir="ltr"
-            autocomplete="new-password" required></label>
+          <label>كلمة المرور الجديدة<span class="pw-row"><input name="next" type="password" dir="ltr"
+            autocomplete="new-password" data-pw-meter="1" required>
+            <button type="button" class="pw-toggle" data-pw-toggle>👁️ إظهار</button></span>
+            <span class="pw-meter"><i></i></span>
+            <span class="pw-meter-label muted"></span>
+            <span class="muted pw-hint">${PASSWORD_HINT}</span></label>
           <label>تأكيد كلمة المرور الجديدة<input name="next2" type="password" dir="ltr"
             autocomplete="new-password" required></label>
           <p class="auth-error" id="passwordError" role="alert"></p>
@@ -2099,12 +2202,13 @@ function renderAccount(){
   $$("[data-acct-tab]").forEach(b=>b.onclick=()=>{accountTab=b.dataset.acctTab;renderAccount();});
   const si=$("#acctSignIn")||$("#acctSignIn2");
   if(si)si.onclick=()=>openAuth("signin");
+  bindPasswordTools(app);
   const pwForm=$("#passwordForm");
   if(pwForm)pwForm.onsubmit=async e=>{
     e.preventDefault();
     const d=Object.fromEntries(new FormData(pwForm));
     const err=$("#passwordError");
-    if(String(d.next||"").length<6){err.textContent="كلمة المرور الجديدة لازم تكون 6 أحرف على الأقل";return;}
+    if(!passwordOk(String(d.next||""))){err.textContent=PASSWORD_HINT;return;}
     if(d.next!==d.next2){err.textContent="كلمتا المرور غير متطابقتين";return;}
     const btn=pwForm.querySelector("button[type=submit]");btn.disabled=true;
     try{

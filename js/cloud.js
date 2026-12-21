@@ -55,12 +55,34 @@ function seedState(user,extra){
   // Top-level entitlement fields (rules-validated) for non-owners.
   // Owner legacy doc shape is left exactly as before.
   if(!isOwnerUser(user))Object.assign(base,
-    {trialGamesLeft:1,creditGames:0,redeemedCodes:[]});
+    {trialGamesLeft:1,creditGames:0,redeemedCodes:[],credit:{games:0}});
   return base;
 }
 function validState(s){return s&&Array.isArray(s.categories)&&Array.isArray(s.questions);}
 function normalize(s){const out=clone(s);out.history=out.history||[];
   out.currentGame=out.currentGame||null;delete out.updatedAt;delete out.updatedBy;return out;}
+// Make a non-owner state exactly match Firestore rules consistent():
+// top-level entitlements + nested copies in sync, no local codes,
+// list caps. (Root cause of local-only: seedState lacked credit{},
+// so every first cloud create was permission-denied.)
+function normalizeEntitlements(state,user){
+  if(!state||isOwnerUser(user))return state;
+  const trialRaw=typeof state.trialGamesLeft==="number"?state.trialGamesLeft
+    :(state.trial&&typeof state.trial.gamesLeft==="number"?state.trial.gamesLeft:1);
+  state.trialGamesLeft=Math.min(1,Math.max(0,Math.trunc(trialRaw)||0));
+  const creditRaw=typeof state.creditGames==="number"?state.creditGames
+    :(state.credit&&typeof state.credit.games==="number"?state.credit.games:0);
+  state.creditGames=Math.min(10000,Math.max(0,Math.trunc(creditRaw)||0));
+  if(!Array.isArray(state.redeemedCodes))state.redeemedCodes=[];
+  state.redeemedCodes=state.redeemedCodes.slice(0,1000);
+  state.trial={used:state.trialGamesLeft<=0,gamesLeft:state.trialGamesLeft};
+  state.credit={games:state.creditGames};
+  state.activation={enabled:false,codes:[]};
+  if(Array.isArray(state.history))state.history=state.history.slice(0,100);
+  if(Array.isArray(state.played))state.played=state.played.slice(-4000);
+  if(Array.isArray(state.reports))state.reports=state.reports.slice(0,100);
+  return state;
+}
 function cacheKeyForUser(user){
   if(!user)return GUEST_KEY;
   if(isOwnerUser(user))return LEGACY_KEY;
@@ -182,7 +204,8 @@ const FirebaseAdapter={
     const target=user||this.user;
     if(!target)throw new Error("not-signed-in");
     const {fsMod}=this._sdk;
-    await fsMod.setDoc(this._stateRef(target),Object.assign(clone(state),{
+    const clean=normalizeEntitlements(clone(state),target);
+    await fsMod.setDoc(this._stateRef(target),Object.assign(clean,{
       updatedAt:fsMod.serverTimestamp(),updatedBy:target.uid}));
     try{localStorage.removeItem(pendingKeyForUser(target));}catch(e){}
   },
@@ -285,24 +308,122 @@ const FirebaseAdapter={
   async save(state){
     const user=this.user;
     const key=cacheKeyForUser(user);
-    writeLocal(key,state);
+    const snapshot=normalizeEntitlements(clone(state),user);
+    writeLocal(key,snapshot);
     if(!user)return true;
     return this._enqueue(async()=>{
       // If the account switched while queued, do not write the old
       // account's state into the new account's doc.
-      if((this.user?this.user.uid:null)!==user.uid)return true;
+      if((this.user?this.user.uid:null)!==user.uid)return false;
       try{
         if(!this._sdk)await this._init();
-        await this._push(state,user);
+        await this._push(snapshot,user);
         if(this.syncStatus!=="synced"){this.syncStatus="synced";this.status="signed-in";this._emit();}
+        return true;
       }catch(e){
-        console.warn("Habwah save deferred (kept in this account's local cache):",e);
+        console.warn("Habwah save failed (kept in this account's local cache):",e);
         const denied=e&&e.code==="permission-denied";
         this.syncStatus=denied?"local-only":"offline";
         this.status=denied?"local-only":"signed-in";
         try{localStorage.setItem(pendingKeyForUser(user),"1");}catch(_){}
         this._emit();
+        return false;
       }
+    });
+  },
+  // Push current state and confirm cloud entitlements. Fail-closed
+  // helper for game start: resolves true only if cloud write/read
+  // succeeded; on permission-denied, adopts cloud content +
+  // entitlements (trial = min(local,cloud) so a locally-consumed
+  // trial is never resurrected) and retries once.
+  async syncNow(state){
+    const user=this.user;
+    if(!user)return true;
+    if(isOwnerUser(user))return this.save(state);
+    return this._enqueue(async()=>{
+      if((this.user?this.user.uid:null)!==user.uid)return false;
+      try{
+        if(!this._sdk)await this._init();
+        await this._push(normalizeEntitlements(clone(state),user),user);
+        this.syncStatus="synced";this.status="signed-in";this._emit();
+        return true;
+      }catch(e1){
+        try{
+          const snap=await this._sdk.fsMod.getDoc(this._stateRef(user));
+          if(snap.exists()&&validState(snap.data())){
+            const cloud=normalize(snap.data());
+            const localTrial=typeof state.trialGamesLeft==="number"?state.trialGamesLeft:1;
+            const cloudTrial=typeof cloud.trialGamesLeft==="number"?cloud.trialGamesLeft
+              :(cloud.trial&&typeof cloud.trial.gamesLeft==="number"?cloud.trial.gamesLeft:1);
+            // Cloud content is frozen by rules; adopt it. Entitlements
+            // from cloud, except trial never goes back up.
+            state.categories=cloud.categories;state.questions=cloud.questions;
+            state.creditGames=typeof cloud.creditGames==="number"?cloud.creditGames
+              :Math.max(0,Number(cloud.credit&&cloud.credit.games)||0);
+            state.redeemedCodes=Array.isArray(cloud.redeemedCodes)?cloud.redeemedCodes:[];
+            state.trialGamesLeft=Math.min(localTrial,cloudTrial);
+            normalizeEntitlements(state,user);
+            await this._push(clone(state),user);
+            this.syncStatus="synced";this.status="signed-in";
+            writeLocal(cacheKeyForUser(user),clone(state));
+            this._emit({state});
+            return true;
+          }
+        }catch(e2){console.warn("Habwah syncNow reconcile failed:",e2);}
+        const denied=e1&&e1.code==="permission-denied";
+        this.syncStatus=denied?"local-only":"offline";
+        this.status=denied?"local-only":"signed-in";
+        this._emit();
+        return false;
+      }
+    });
+  },
+  // Atomically consume one entitlement AND persist the started game
+  // (full state snapshot) in one Firestore transaction. Throws if
+  // cloud entitlement is insufficient or write is denied — caller
+  // must NOT start the game (fail closed, no local-only free games).
+  async startGameCloud(state,kind){
+    const user=this.user;
+    if(!user||isOwnerUser(user))return true;
+    await this._init();
+    const {fsMod}=this._sdk;
+    const snapshot=normalizeEntitlements(clone(state),user);
+    return this._enqueue(async()=>{
+      if((this.user?this.user.uid:null)!==user.uid)
+        throw Object.assign(new Error("account-switched"),{code:"account-switched"});
+      await fsMod.runTransaction(this._db,async(tx)=>{
+        const ref=this._stateRef(user);
+        const snap=await tx.get(ref);
+        if(snap.exists()){
+          const cloud=snap.data();
+          const cloudTrial=typeof cloud.trialGamesLeft==="number"?cloud.trialGamesLeft
+            :(cloud.trial&&typeof cloud.trial.gamesLeft==="number"?cloud.trial.gamesLeft:1);
+          const cloudCredit=typeof cloud.creditGames==="number"?cloud.creditGames
+            :Math.max(0,Number(cloud.credit&&cloud.credit.games)||0);
+          if(kind==="trial"&&cloudTrial<1)
+            throw Object.assign(new Error("trial-used"),{code:"trial-used"});
+          if(kind==="credit"&&cloudCredit<1)
+            throw Object.assign(new Error("no-credit"),{code:"no-credit"});
+          // Snapshot must be exactly cloud entitlement minus one.
+          if(snapshot.trialGamesLeft!==cloudTrial-(kind==="trial"?1:0)
+             ||snapshot.creditGames!==cloudCredit-(kind==="credit"?1:0))
+            throw Object.assign(new Error("entitlement-mismatch"),{code:"entitlement-mismatch"});
+          snapshot.redeemedCodes=Array.isArray(cloud.redeemedCodes)?cloud.redeemedCodes:[];
+          snapshot.categories=cloud.categories;snapshot.questions=cloud.questions;
+          normalizeEntitlements(snapshot,user);
+        }else{
+          // First doc created by starting the trial: validCreate
+          // requires credit 0 / no redeemed codes (snapshot has both).
+          if(kind!=="trial"||snapshot.trialGamesLeft!==0)
+            throw Object.assign(new Error("state-not-ready"),{code:"state-not-ready"});
+        }
+        tx.set(ref,Object.assign(snapshot,{
+          updatedAt:fsMod.serverTimestamp(),updatedBy:user.uid}));
+      });
+      this.syncStatus="synced";this.status="signed-in";
+      writeLocal(cacheKeyForUser(user),clone(snapshot));
+      try{localStorage.removeItem(pendingKeyForUser(user));}catch(e){}
+      this._emit();
       return true;
     });
   },
@@ -486,6 +607,9 @@ window.HabwahDB={
     catch(e){console.warn(e);this.state=await LocalAdapter.load();}
     return this.state;},
   async save(){return this.adapter.save(this.state);},
+  async syncNow(){return this.adapter.syncNow?this.adapter.syncNow(this.state):true;},
+  async startGameCloud(kind){return this.adapter.startGameCloud
+    ?this.adapter.startGameCloud(this.state,kind):true;},
   async reset(){
     const prev=this.state||{};
     const profile=prev.profile;
