@@ -1412,6 +1412,9 @@ function renderAuth(detail){
         <button data-nav="account" role="menuitem">حسابي</button>
         <button data-nav="history" role="menuitem">ألعابي</button>
         <button data-nav="admin" role="menuitem">لوحة التحكم</button>
+        <button class="mobile-only-action" data-header-action="gift" role="menuitem">🎁 قسم الهدايا</button>
+        <button class="mobile-only-action" data-header-action="buy" role="menuitem">اشتر لعبة جديدة</button>
+        <button class="mobile-only-action" data-header-action="sar" role="menuitem">SAR · العملة</button>
         <button id="signOutBtn" role="menuitem"><span aria-hidden="true">⎋</span> خروج</button>
       </div></div>`;
     const btn=$("#accountMenuBtn"),menu=$("#accountMenu");
@@ -1448,11 +1451,22 @@ document.addEventListener("click",e=>{
 // Header pills: buy / gifts / SAR → activation flow (or create game)
 function headerPills(){
   const buy=$("#buyBtn"),gift=$("#giftBtn"),sar=$("#sarBtn");
-  if(buy)buy.onclick=()=>{ensureState();
+  const doBuy=()=>{ensureState();
     if(S.activation.enabled)openActivation();
     else if(gateCheck(false))startSetup();};
-  if(gift)gift.onclick=()=>openActivation();
-  if(sar)sar.onclick=()=>openActivation();
+  const doActivation=()=>openActivation();
+  if(buy)buy.onclick=doBuy;
+  if(gift)gift.onclick=doActivation;
+  if(sar)sar.onclick=doActivation;
+  // Mobile copies live in the hamburger/avatar dropdowns (the pills
+  // themselves are hidden on narrow screens); delegate so the
+  // dynamically-rendered account menu works too.
+  document.addEventListener("click",e=>{
+    const b=e.target.closest("[data-header-action]");if(!b)return;
+    const accountMenu=$("#accountMenu");if(accountMenu)accountMenu.classList.add("hidden");
+    const mainMenu=$("#mainMenu");if(mainMenu)mainMenu.classList.add("hidden");
+    const menuBtn=$("#menuBtn");if(menuBtn)menuBtn.setAttribute("aria-expanded","false");
+    if(b.dataset.headerAction==="buy")doBuy();else doActivation();});
 }
 window.addEventListener("habwah-auth",e=>{
   renderAuth(e.detail);
