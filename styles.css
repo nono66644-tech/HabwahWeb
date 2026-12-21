@@ -57,3 +57,101 @@ html.light input,html.light select,html.light textarea{background:#fff;color:#21
 html.light .card{background:linear-gradient(160deg,#fff,#f3efff)}
 html.light .board-cat{background:#fff}html.light .scorebar{background:rgba(255,255,255,.95)}
 html.light .modal-card{background:#fff}html.light .btn-ghost{background:#0000000d;border-color:#00000022}
+
+/* ── Responsive / landscape fit (2026-12-21) ─────────────────────
+   Board & question must fit fully in landscape on phone/tablet/TV:
+   6-column board, compact heads/cells, dvh sizing, reserved space
+   for the fixed scorebar, single-row scrollable top bar. */
+:root{--scorebar-h:72px;--topbar-h:60px}
+body{min-height:100dvh}
+main{padding-bottom:calc(var(--scorebar-h) + env(safe-area-inset-bottom,0px) + 1.2rem)}
+#toast{bottom:calc(var(--scorebar-h) + env(safe-area-inset-bottom,0px) + .6rem);word-break:break-word}
+.modal-card{max-height:calc(100dvh - 2rem)}
+.media{max-height:min(46dvh,520px)}
+.reveal img{max-height:58dvh}
+
+/* Top bar: one compact row, nav scrolls horizontally, never stacks */
+.topbar{flex-wrap:nowrap;gap:.5rem;padding:.45rem .7rem;padding-top:calc(.45rem + env(safe-area-inset-top,0px));min-height:var(--topbar-h);overflow:hidden}
+.topbar .brand{flex:0 0 auto;font-size:1.15rem;gap:.4rem}
+.brand-logo,.brand-mark{width:38px;height:38px;border-radius:11px}
+.brand small{display:none}
+.topbar nav{flex:1 1 auto;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:.15rem 0}
+.topbar nav::-webkit-scrollbar{display:none}
+.topbar nav button,#authBtn{flex:0 0 auto;white-space:nowrap;padding:.42rem .65rem;font-size:.88rem;border-radius:11px}
+#authStatus{flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.cloud-badge{flex:0 0 auto;white-space:nowrap;padding:.25rem .55rem;font-size:.78rem}
+@media(max-width:900px){#authStatus,.cloud-badge{display:none}}
+@media(max-width:520px){.topbar .brand span{display:none}#authBtn{font-size:.8rem;padding:.4rem .55rem}}
+
+/* Scorebar: compact, no overlap, names ellipsize instead of wrapping */
+.scorebar{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:.5rem;
+  padding:.45rem .6rem calc(.45rem + env(safe-area-inset-bottom,0px));min-height:var(--scorebar-h)}
+.score{min-width:0;padding:.35rem .6rem;gap:.45rem;border-radius:13px}
+.score strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:32vw}
+.score .pts{font-size:1.45rem}
+.score button{padding:.15rem .5rem;flex:0 0 auto}
+.life-icons{font-size:.95rem;letter-spacing:.08rem;white-space:nowrap}
+@media(max-width:900px){.scorebar{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.scorebar .mid{display:none}}
+
+/* Board: 6 categories side-by-side whenever width allows */
+.board{grid-template-columns:repeat(6,minmax(0,1fr));gap:.6rem}
+.board-cat{padding:.55rem;min-width:0}
+.board-cat .head{margin-bottom:.45rem}
+.board-cat img{height:clamp(56px,12dvh,110px)}
+.board-cat h3{margin:.35rem 0 0;font-size:clamp(.85rem,1.6vw,1.1rem);line-height:1.25;overflow-wrap:anywhere}
+.cells{grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.cell{font-size:clamp(.95rem,2vw,1.25rem);padding:.65rem .1rem;border-radius:11px;min-height:44px}
+@media(max-width:900px) and (orientation:portrait){.board{grid-template-columns:repeat(2,minmax(0,1fr))}.cells{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px) and (orientation:landscape){.board{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Setup picker: compact cards that fit landscape rows */
+.grid.cats{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.cat-card img{height:clamp(64px,14dvh,130px)}
+@media(orientation:landscape){
+  .grid.cats{grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:.6rem}
+  .cat-card .body{padding:.45rem}.lifeline{padding:.6rem}.lifeline .icon{font-size:1.4rem}
+  .lifeline p{margin:.3rem 0;font-size:.85rem}
+  textarea{min-height:64px}
+}
+
+/* Short landscape (phones): everything shrinks to fit one screen */
+@media(orientation:landscape) and (max-height:600px){
+  :root{--scorebar-h:54px;--topbar-h:48px}
+  main{padding:.55rem .7rem calc(var(--scorebar-h) + env(safe-area-inset-bottom,0px) + .6rem)}
+  .section-title{font-size:1.15rem;margin:.5rem 0 .4rem}
+  main h2{font-size:1.05rem;margin:.55rem 0 .4rem}
+  main .row button{padding:.38rem .6rem;font-size:.88rem}
+  .muted{font-size:.88rem}
+  .board{gap:.45rem}
+  .board-cat{padding:.4rem;border-radius:14px}
+  .board-cat img{height:38px;border-radius:9px}
+  .board-cat h3{font-size:.82rem;margin-top:.2rem}
+  .cells{gap:.3rem}
+  .cell{font-size:.95rem;padding:.32rem .05rem;min-height:32px;border-radius:9px}
+  .score .pts{font-size:1.15rem}.score{padding:.25rem .5rem}
+  .life-icons{font-size:.8rem}
+  .question-card{padding:.7rem .9rem;border-width:3px}
+  .points-badge{font-size:.95rem;padding:.15rem .8rem}
+  .timer{font-size:1.5rem;margin:.15rem;display:inline-block;vertical-align:middle}
+  .qtext{font-size:clamp(1.25rem,4.5dvh,2rem);line-height:1.35;margin:.45rem 0}
+  .media{max-height:30dvh;margin:.4rem auto}
+  .btn-primary{padding:.6rem 1.4rem;font-size:1rem}
+  .card{padding:.7rem}
+  .hero{padding:.6rem}.hero-logo{width:64px;height:64px}.hero h1{font-size:2.6rem}
+  .cat-card img{height:52px}
+  .winner{padding:1rem}.trophy{font-size:3rem}
+}
+@media(orientation:landscape) and (max-height:420px){
+  .board-cat img{display:none}
+  .life-icons{display:none}
+  .media{max-height:24dvh}
+}
+
+/* TV mode: full-width 6-column board sized to the screen */
+body.tv{--scorebar-h:84px}
+body.tv main{padding:.8rem 1rem calc(var(--scorebar-h) + .8rem)}
+body.tv .board{grid-template-columns:repeat(6,minmax(0,1fr));gap:.8rem}
+body.tv .board-cat img{height:clamp(70px,14dvh,150px)}
+body.tv .cell{font-size:clamp(1.2rem,3.2dvh,2rem);padding:.8rem .1rem;min-height:52px}
+body.tv .qtext{font-size:clamp(2rem,7dvh,4.5rem)}
+body.tv .media{max-height:42dvh}
