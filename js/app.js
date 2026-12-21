@@ -164,6 +164,12 @@ function balance(){const r=codeRec();const local=r?r.remaining:0;
   const total=creditGames()+local;return total>0?total:(r?0:null);}
 function gateCheck(replay){
   ensureState();
+  // habwah.pages.dev requires sign-in before playing (user decision 2026-12-21);
+  // the Vercel link keeps guest trial play.
+  if(!replay&&!currentUser()&&/(^|\.)pages\.dev$/i.test(location.hostname)){
+    openAuth("signup","سجّل دخولك أو أنشئ حسابك عشان تبدأ اللعب، ولعبتك التجريبية المجانية بانتظارك.");
+    return false;
+  }
   if(replay||isOwner())return true;
   if(trialLeft()>0)return true;
   if(balance()>0)return true;
