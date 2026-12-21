@@ -251,3 +251,94 @@ body.tv .sj-life-icons span{width:52px;height:52px;font-size:1.5rem}
 body.tv .sj-team-name{font-size:1.3rem}
 body.tv .sj-turn-badge{font-size:1.2rem;padding:.55rem 1.2rem}
 main:has(.sj-wrap){padding-bottom:.7rem}
+
+/* ── Board polish: Seen Jeem proportions, Habwah branding ───────
+   Smaller type, tidy spacing, team capsule fully visible (flat
+   pill, never vertical/clipped), larger clean category images
+   with a slim orange name strip, compact dark pill cells, neat
+   side panels, small top controls. Landscape fits one screen. */
+main:has(.sj-wrap){max-width:none;padding:.45rem .55rem .55rem}
+.sj-wrap{grid-template-columns:84px minmax(0,1fr) 84px;gap:.45rem;padding:.45rem;
+  border-radius:16px;background:linear-gradient(180deg,#333,#262626);
+  height:calc(100dvh - var(--topbar-h) - 1rem);min-height:0}
+.sj-main{gap:.4rem}
+.sj-toolbar{gap:.45rem;flex-wrap:nowrap;min-width:0}
+.sj-logo{font-size:.98rem;gap:.35rem;flex:0 0 auto}
+.sj-logo img{width:27px;height:27px;border-radius:8px}
+.sj-turn-badge{font-size:.84rem;padding:.26rem .7rem;gap:.35rem;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sj-turn-badge button{padding:.05rem .4rem;font-size:.82rem;flex:0 0 auto}
+.sj-controls{gap:.35rem;flex-wrap:nowrap;flex:0 0 auto}
+.sj-controls button{padding:.3rem .6rem;font-size:.78rem;border-radius:9px;white-space:nowrap}
+.sj-board{gap:.38rem}
+.sj-col{grid-template-rows:repeat(3,minmax(28px,.58fr)) minmax(84px,1.85fr) repeat(3,minmax(28px,.58fr));gap:.34rem}
+.sj-cell{font-size:clamp(.88rem,2dvh,1.12rem);border-radius:11px;background:#3f3f3f;letter-spacing:.01em}
+.sj-cat{border-radius:12px;background:#4a4a4a}
+.sj-cat img{object-position:center 30%}
+.sj-cat-icon{font-size:clamp(1.7rem,5.5dvh,3rem);padding-bottom:1.1rem}
+.sj-cat-name{font-size:clamp(.74rem,1.7dvh,.92rem);padding:.2rem .3rem;line-height:1.2;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sj-side{gap:.5rem;padding:.45rem .32rem;border-radius:14px;overflow:visible}
+.sj-team-name{writing-mode:horizontal-tb;width:100%;max-height:none;max-width:100%;
+  font-size:.8rem;line-height:1.25;padding:.32rem .25rem;text-align:center;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto}
+.sj-scorebox{gap:.15rem;padding:.3rem .2rem;border-radius:12px}
+.sj-scorebox button{width:27px;height:27px;font-size:1rem}
+.sj-pts{font-size:1.18rem;line-height:1.15}
+.sj-lives{gap:.35rem}
+.sj-lives-label{writing-mode:horizontal-tb;font-size:.7rem;line-height:1.2;text-align:center}
+.sj-life-icons{gap:.35rem}
+.sj-life-icons span{width:33px;height:33px;font-size:.98rem}
+/* Landscape phones: everything compact, board fills one screen */
+@media(orientation:landscape) and (max-height:600px){
+  main:has(.sj-wrap){padding:.35rem .45rem .45rem}
+  .sj-wrap{grid-template-columns:66px minmax(0,1fr) 66px;gap:.35rem;padding:.35rem;
+    height:calc(100dvh - var(--topbar-h) - .8rem)}
+  .sj-logo{font-size:.88rem}.sj-logo img{width:23px;height:23px}
+  .sj-turn-badge{font-size:.78rem;padding:.2rem .55rem}
+  .sj-controls button{padding:.24rem .48rem;font-size:.72rem}
+  .sj-board{gap:.3rem}
+  .sj-col{grid-template-rows:repeat(3,minmax(24px,.58fr)) minmax(62px,1.85fr) repeat(3,minmax(24px,.58fr));gap:.28rem}
+  .sj-cell{font-size:.88rem;border-radius:9px}
+  .sj-cat{border-radius:10px}
+  .sj-cat-name{font-size:.74rem;padding:.16rem .22rem}
+  .sj-side{gap:.4rem;padding:.38rem .26rem;border-radius:12px}
+  .sj-team-name{font-size:.74rem;padding:.28rem .18rem}
+  .sj-scorebox button{width:24px;height:24px;font-size:.92rem}
+  .sj-pts{font-size:1.05rem}
+  .sj-lives-label{font-size:.64rem}
+  .sj-life-icons span{width:29px;height:29px;font-size:.88rem}
+}
+/* Very short landscape: keep capsule + lifelines, shrink scorebox */
+@media(orientation:landscape) and (max-height:420px){
+  .sj-side{gap:.32rem}
+  .sj-pts{font-size:.98rem}
+  .sj-life-icons span{width:27px;height:27px;font-size:.82rem}
+}
+/* Portrait: horizontal strips, capsule fully visible */
+@media(orientation:portrait){
+  .sj-wrap{height:auto;padding:.45rem}
+  .sj-toolbar{flex-wrap:wrap}
+  .sj-team-name{width:auto;max-width:36vw;font-size:.82rem;padding:.34rem .7rem}
+  .sj-pts{font-size:1.1rem}
+  .sj-cat-name{font-size:.8rem}
+  .sj-cell{font-size:.92rem}
+  .sj-col{grid-template-rows:repeat(3,36px) 112px repeat(3,36px)}
+}
+@media(orientation:portrait) and (max-width:480px){
+  .sj-col{grid-template-rows:repeat(3,33px) 100px repeat(3,33px)}
+  .sj-team-name{max-width:30vw;font-size:.76rem}
+}
+/* TV: scaled up but same tidy proportions */
+body.tv main:has(.sj-wrap){padding:.5rem}
+body.tv .sj-wrap{grid-template-columns:112px minmax(0,1fr) 112px;height:calc(100dvh - 1rem)}
+body.tv .sj-cell{font-size:clamp(1.05rem,2.7dvh,1.6rem)}
+body.tv .sj-cat-name{font-size:clamp(.92rem,2.1dvh,1.25rem);padding:.32rem .3rem}
+body.tv .sj-team-name{font-size:.98rem;padding:.42rem .3rem}
+body.tv .sj-pts{font-size:1.65rem}
+body.tv .sj-scorebox button{width:34px;height:34px}
+body.tv .sj-life-icons span{width:44px;height:44px;font-size:1.25rem}
+body.tv .sj-lives-label{font-size:.82rem}
+body.tv .sj-turn-badge{font-size:1rem;padding:.38rem .95rem}
+body.tv .sj-controls button{font-size:.88rem;padding:.4rem .7rem}
+body.tv .sj-logo{font-size:1.15rem}body.tv .sj-logo img{width:34px;height:34px}
