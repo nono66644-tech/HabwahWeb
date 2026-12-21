@@ -1461,3 +1461,11 @@ body.game-mode main:has(.winner){height:100dvh;overflow:hidden;padding:.4rem}
 }
 
 .hidden{display:none!important}
+/* Password strength + show/hide */
+.pw-row{display:flex;gap:.5rem;align-items:stretch}
+.pw-row input{flex:1;min-width:0}
+.pw-toggle{flex:0 0 auto;white-space:nowrap;font-size:.85em;border:1px solid var(--border,#ccc);background:transparent;border-radius:.6rem;padding:0 .7rem;cursor:pointer;font:inherit}
+.pw-meter{display:block;height:6px;border-radius:99px;background:rgba(127,127,127,.25);overflow:hidden;margin-top:.45rem}
+.pw-meter i{display:block;height:100%;width:0;border-radius:99px;transition:width .2s}
+.pw-meter-label{display:block;font-size:.85em;margin-top:.25rem}
+.pw-hint{display:block;font-size:.85em;line-height:1.6;margin-top:.25rem}
