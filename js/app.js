@@ -12,8 +12,26 @@ let game=null;              // active game
 let current=null;           // current question cell
 let timer={sec:0,id:null,running:false};
 let adminTab="questions", adminCat="all", adminSearch="";
+let qState=null; // ephemeral special-mechanic state for current cell
 // Lovable merge: theme, activation codes/balance, played tracking
-function ensureState(){S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];}
+function ensureState(){S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];
+  // One-time merge of special categories into existing cloud/local state
+  const seed=window.HABWAH_SEED;
+  if(seed){seed.categories.forEach(sc=>{const ex=S.categories.find(c=>c.id===sc.id);
+    if(ex){ex.type=ex.type||sc.type;ex.group=ex.group||sc.group;}
+    else if(!S.specialV1){S.categories.push({...sc});
+      seed.questions.filter(q=>q.categoryId===sc.id).forEach(q=>{
+        if(!S.questions.some(x=>x.id===q.id))S.questions.push({...q});});}});
+    S.specialV1=true;}
+  S.categories.forEach(c=>{c.type=c.type||"standard";c.group=c.group||"عامة";});}
+const SPECIAL_LABELS={wala:"ولا كلمة 🤫",letters:"حروف 🔤",blur:"وضح شوي 🌫️",order:"ترتيب 🔢",
+  nodots:"بدون نقاط ✒️",wordtypes:"جماد نبات إنسان 🧩",lista:"اللستة 📋"};
+function catType(c){return (c&&c.type)||"standard";}
+function qType(q,c){return (q&&q.type)||catType(c||(q&&catById(q.categoryId)));}
+function stripDots(t){const m={"ب":"ٮ","ت":"ٮ","ث":"ٮ","ن":"ٮ","ي":"ى","ج":"ح","خ":"ح","ذ":"د","ز":"ر",
+  "ش":"س","ض":"ص","ظ":"ط","غ":"ع","ف":"ڡ","ق":"ٯ","ة":"ه","ؤ":"و","ئ":"ى"};
+  return String(t||"").replace(/[بتثنيجخذزشضظغفقؤئة]/g,ch=>m[ch]||ch)
+    .replace(/[ًٌٍَُِّْٰ]/g,"");}
 function activeCode(){try{return localStorage.getItem("habwa-active-code")||"";}catch(e){return"";}}
 function codeRec(){ensureState();return S.activation.codes.find(c=>c.code===activeCode());}
 function balance(){const r=codeRec();return r?r.remaining:null;}
@@ -127,6 +145,19 @@ $("#modal").addEventListener("click",e=>{if(e.target.id==="modal")closeModal();}
 
 function renderReveal(params){
   const name=params.get("name")||"",text=params.get("text")||"";
+  if(params.get("referee")){
+    const items=(params.get("items")||"").split("|").filter(Boolean);
+    app.innerHTML=`<section class="reveal referee">
+      <h1>⚖️ صفحة الحكم — اللستة</h1><p class="qtext">${esc(text)}</p>
+      <p class="muted">علّم على كل إجابة صحيحة يقولها الفريق:</p>
+      <div class="ref-list">${items.map((it,i)=>`
+        <label class="ref-item"><input type="checkbox" id="ref${i}"><span>${esc(it)}</span></label>`).join("")}</div>
+      <p class="ref-count" id="refCount">0 / ${items.length}</p>
+      <p class="muted">حبوة 📋 اللستة — للحكم فقط</p></section>`;
+    $$(".ref-item input").forEach(cb=>cb.onchange=()=>{
+      $("#refCount").textContent=$$(".ref-item input:checked").length+" / "+items.length;});
+    return;
+  }
   app.innerHTML=`<section class="reveal">
     ${params.get("img")?`<img src="${esc(params.get("img"))}" alt="${esc(name||text)}">`:""}
     ${mediaHTML(params.get("video"),"video","فيديو")}${mediaHTML(params.get("audio"),"audio","صوت")}
@@ -172,19 +203,43 @@ function renderHome(){
 // ── Setup ────────────────────────────────────────────────────────
 function startSetup(presetCats,replay){
   setup={replay:!!replay,cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
+    filter:"الكل",search:"",
     teams:[{name:"الفريق الأول",players:""},{name:"الفريق الثاني",players:""}]};
   nav("setup");
 }
+function setupCatCard(c){
+  const sel=setup.cats.includes(c.id),special=catType(c)!=="standard";
+  return `<button class="setup-cat ${sel?"selected":""}" data-cat="${c.id}" data-name="${esc(c.name)}"
+      aria-pressed="${sel}">
+    <span class="setup-cat-img">${c.image?`<img src="${esc(c.image)}" alt="">`:`<span class="setup-cat-icon">${esc(c.icon||"❓")}</span>`}
+      ${sel?'<span class="setup-check">✓</span>':""}
+      ${special?`<span class="setup-type-badge">${esc(SPECIAL_LABELS[catType(c)]||"خاصة")}</span>`:""}</span>
+    <span class="setup-cat-strip">${esc(c.icon||"")} ${esc(c.name)}</span>
+    <span class="setup-cat-meta">${qsOf(c.id).length} سؤال · ${esc(c.group||"عامة")}</span>
+  </button>`;
+}
 function renderSetup(){
   if(!setup)startSetup();
+  setup.filter=setup.filter||"الكل";setup.search=setup.search||"";
+  const groups=["الكل",...new Set(S.categories.map(c=>c.group||"عامة")),"خاصة"];
+  const visible=S.categories.filter(c=>{
+    const f=setup.filter;
+    const okF=f==="الكل"||(f==="خاصة"?catType(c)!=="standard":(c.group||"عامة")===f);
+    return okF&&c.name.includes(setup.search);});
+  const byGroup={};
+  visible.forEach(c=>{(byGroup[c.group||"عامة"]=byGroup[c.group||"عامة"]||[]).push(c);});
   app.innerHTML=`<h1 class="section-title">إنشاء لعبة</h1>
   <h2>1) اختر 6 فئات <span class="muted">(${setup.cats.length}/6)</span></h2>
-  <input id="catSearch" type="search" placeholder="🔎 ابحث عن فئة…" style="max-width:420px;margin-bottom:1rem">
-  <div class="grid cats" id="catGrid">${S.categories.map(c=>`
-    <button class="card cat-card ${setup.cats.includes(c.id)?"selected":""}" data-cat="${c.id}" data-name="${esc(c.name)}">
-    <span class="check">✓ مختارة</span>${c.image?`<img src="${esc(c.image)}" alt="">`:""}
-    <span class="body" style="display:block"><strong>${esc(c.icon||"")} ${esc(c.name)}</strong><br>
-    <span class="muted">${qsOf(c.id).length} سؤال</span></span></button>`).join("")}</div>
+  <div class="setup-tools">
+    <div class="setup-filters" role="tablist">${groups.map(g=>
+      `<button data-filter="${esc(g)}" class="${setup.filter===g?"active":""}">${esc(g)}</button>`).join("")}</div>
+    <input id="catSearch" type="search" placeholder="🔎 ابحث عن فئة…" value="${esc(setup.search)}">
+    <button id="randomCats" class="btn-teal">🎲 اختيار عشوائي</button>
+  </div>
+  ${Object.entries(byGroup).map(([g,list])=>`
+    <h3 class="setup-group-title">${esc(g)}</h3>
+    <div class="setup-cats">${list.map(setupCatCard).join("")}</div>`).join("")
+    ||'<p class="muted">لا فئات مطابقة للبحث/التصفية</p>'}
   <h2 class="section-title">2) الفريقان</h2>
   <div class="grid two">${setup.teams.map((t,i)=>`
     <section class="card ${i===0?"team-a":"team-b"}"><h3>${i===0?"🟢":"🔴"} فريق ${i+1}</h3>
@@ -195,17 +250,23 @@ function renderSetup(){
     <button class="card lifeline ${setup.lifelines.includes(l.id)?"selected":""}" data-life="${l.id}">
     <span class="icon">${l.icon}</span><strong>${l.name}</strong><p class="muted">${l.desc}</p></button>`).join("")}</div>
   <div class="cta"><button class="btn-primary" id="startBtn">🚀 ابدأ اللعبة</button></div>`;
-  $$("[data-cat]").forEach(b=>b.onclick=()=>{const id=b.dataset.cat;
+  function syncTeams(){$$("[data-team]").forEach(inp=>setup.teams[+inp.dataset.team][inp.dataset.field]=inp.value);}
+  $$("[data-cat]").forEach(b=>b.onclick=()=>{const id=b.dataset.cat;syncTeams();
     if(setup.cats.includes(id))setup.cats=setup.cats.filter(x=>x!==id);
     else if(setup.cats.length<6)setup.cats.push(id);else return toast("اخترت 6 فئات بالفعل");
     renderSetup();});
-  $("#catSearch").oninput=e=>{const v=e.target.value.trim();
-    $$("[data-cat]").forEach(b=>b.style.display=b.dataset.name.includes(v)?"":"none");};
-  $$("[data-life]").forEach(b=>b.onclick=()=>{const id=b.dataset.life;
+  $$("[data-filter]").forEach(b=>b.onclick=()=>{syncTeams();setup.filter=b.dataset.filter;renderSetup();});
+  $("#catSearch").oninput=e=>{setup.search=e.target.value.trim();
+    $$("[data-cat]").forEach(b=>b.style.display=b.dataset.name.includes(setup.search)?"":"none");};
+  $("#randomCats").onclick=()=>{syncTeams();
+    const pool=S.categories.filter(c=>qsOf(c.id).length>=6);
+    if(pool.length<6)return toast("تحتاج 6 فئات على الأقل فيها 6 أسئلة");
+    setup.cats=[...pool].sort(()=>Math.random()-.5).slice(0,6).map(c=>c.id);
+    toast("تم اختيار 6 فئات عشوائياً 🎲");renderSetup();};
+  $$("[data-life]").forEach(b=>b.onclick=()=>{const id=b.dataset.life;syncTeams();
     if(setup.lifelines.includes(id))setup.lifelines=setup.lifelines.filter(x=>x!==id);
     else if(setup.lifelines.length<3)setup.lifelines.push(id);else return toast("اختر 3 وسائل فقط");
-    syncTeams();renderSetup();});
-  function syncTeams(){$$("[data-team]").forEach(inp=>setup.teams[+inp.dataset.team][inp.dataset.field]=inp.value);}
+    renderSetup();});
   $("#startBtn").onclick=()=>{syncTeams();
     if(setup.cats.length!==6)return toast("اختر 6 فئات أولاً");
     if(setup.lifelines.length!==3)return toast("اختر 3 وسائل مساعدة");
@@ -220,7 +281,8 @@ function pickQuestions(catId){
   const all=qsOf(catId);
   const fresh=all.filter(q=>!S.played.includes(q.id));
   const pool=fresh.length>=6?fresh:all;const cells=[];
-  [200,200,400,400,600,600].forEach(points=>{
+  const ladder=catType(catById(catId))==="lista"?[3600,3600,3600,3600,3600,3600]:[200,200,400,400,600,600];
+  ladder.forEach(points=>{
     let i=pool.findIndex(q=>q.points===points&&!cells.some(c=>c.qid===q.id));
     if(i<0)i=pool.findIndex(q=>!cells.some(c=>c.qid===q.id));
     const q=pool[i];cells.push({qid:q.id,points,used:false});});
@@ -291,12 +353,13 @@ function renderBoard(){
       </div>
       <div class="sj-board">${game.cats.map(catId=>{const c=catById(catId);
         const cells=game.board[catId];
-        const top=[0,2,4],bottom=[1,3,5];
-        return `<section class="sj-col">
-          ${top.map(i=>sjCell(catId,cells[i],i)).join("")}
+        // وحدة الفئة: صورة عمودية في المنتصف وكبسولات نقاط يميناً ويساراً
+        const right=[0,2,4],left=[1,3,5];
+        return `<section class="sj-unit" aria-label="${esc(c.name)}">
+          <div class="sj-unit-cells">${right.map(i=>sjCell(catId,cells[i],i)).join("")}</div>
           <div class="sj-cat">${c.image?`<img src="${esc(c.image)}" alt="">`:`<span class="sj-cat-icon">${esc(c.icon||"❓")}</span>`}
             <span class="sj-cat-name">${esc(c.name)}</span></div>
-          ${bottom.map(i=>sjCell(catId,cells[i],i)).join("")}
+          <div class="sj-unit-cells">${left.map(i=>sjCell(catId,cells[i],i)).join("")}</div>
         </section>`;}).join("")}</div>
     </div>
     ${sjSidePanel(game.teams[1],1)}
@@ -313,27 +376,138 @@ function stopTimer(){if(timer.id)clearInterval(timer.id);timer={sec:0,id:null,ru
 function fmt(s){return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");}
 
 // ── Question / answer ────────────────────────────────────────────
+const AR_LETTERS="ابتثجحخدذرزسشصضطظعغفقكلمنهوي".split("");
+function initQState(q,c){
+  const key=current.catId+":"+current.index+":"+current.qid;
+  if(qState&&qState.key===key)return qState;
+  const type=qType(q,c);
+  qState={key,type,phase:"intro",value:current.points,blurLevel:0,
+    order:(q.items||[]).map((_,i)=>i).sort(()=>Math.random()-.5),
+    refereeJoined:false,started:false,remaining:type==="wala"?90:type==="lista"?30:0};
+  if(type==="blur")qState.value=600;
+  return qState;
+}
+function ringHTML(sec,total,label){
+  const r=54,circ=2*Math.PI*r,frac=total?Math.max(0,sec/total):0;
+  return `<div class="count-ring" role="timer" aria-label="${label||"العد التنازلي"}">
+    <svg viewBox="0 0 120 120"><circle class="ring-bg" cx="60" cy="60" r="${r}"/>
+    <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="${r}"
+      stroke-dasharray="${circ}" stroke-dashoffset="${circ*(1-frac)}"/></svg>
+    <span class="ring-sec" id="ringSec">${sec}</span></div>`;
+}
+function startCountdown(total,denom){
+  stopTimer();qState.remaining=total;denom=denom||total;
+  timer={sec:total,running:true,mode:"down",id:setInterval(()=>{
+    if(!timer.running)return;
+    qState.remaining=Math.max(0,qState.remaining-1);timer.sec=qState.remaining;
+    const el=$("#ringSec"),fg=$("#ringFg");
+    if(el)el.textContent=qState.remaining;
+    if(fg){const circ=2*Math.PI*54;fg.style.strokeDashoffset=circ*(1-qState.remaining/denom);}
+    if(qState.remaining<=0){stopTimer();toast("⏰ انتهى الوقت!");}},1000)};
+}
+function refereeURL(q){
+  const p=new URLSearchParams({referee:"1",text:q.text||"",items:(q.items||[]).join("|")});
+  return location.href.split("#")[0].split("?")[0]+"?"+p.toString();
+}
+function refereeQR(q,size){
+  return `https://api.qrserver.com/v1/create-qr-code/?size=${size||320}x${size||320}&margin=8&data=${encodeURIComponent(refereeURL(q))}`;
+}
+function specialBody(q,c){
+  const t=qState.type;
+  if(t==="wala"){
+    if(qState.phase==="intro")return `
+      <div class="wala-card"><h2>🤫 ولا كلمة</h2>${WALA_INSTRUCTIONS}
+      <img class="qr qr-inline qr-big" src="${qrImageURL(q,420)}" alt="QR code — امسح بالجوال">
+      <p class="muted">شخص واحد فقط يمسح الباركود ويرى الصورة والاسم سراً، ثم يمثّل دون كلام.</p>
+      <button class="btn-ready" id="walaReady">✅ جاهز</button></div>`;
+    return `<div class="wala-card"><h2>🤫 ولا كلمة — مثّلوا الآن!</h2>
+      ${ringHTML(qState.remaining,90,"عدّاد ولا كلمة")}
+      <p class="muted">الممثّل لا ينطق ولا كلمة… والبقية يخمّنون.</p>
+      <div class="row" style="justify-content:center">
+        <button id="walaReset">↺ إعادة العدّاد</button>
+        <button id="walaBack">↩️ رجوع للباركود</button></div></div>`;
+  }
+  if(t==="letters"){
+    const first=(q.letter||String(q.answer||"").trim()[0]||"").replace(/[ًٌٍَُِّْ]/g,"");
+    return `<p class="qtext">${esc(q.text)}</p>
+      <p class="muted">الإجابة تبدأ بحرف <strong class="letters-first">${esc(first)}</strong></p>
+      <div class="letters-diamond" aria-label="حروف اللغة العربية">${AR_LETTERS.map(ch=>
+        `<span class="letter-tile ${ch===first?"highlight":""}"><i><b>${ch}</b></i></span>`).join("")}</div>
+      ${qMedia(q,"q")}`;
+  }
+  if(t==="blur"){
+    const levels=[{blur:22,value:600},{blur:12,value:400},{blur:5,value:200}];
+    const lv=levels[qState.blurLevel];
+    qState.value=lv.value;
+    const src=q.qImage||c.image||"";
+    return `<p class="qtext">${esc(q.text)}</p>
+      <div class="blur-ladder">${levels.map((l,i)=>
+        `<span class="${i===qState.blurLevel?"active":i<qState.blurLevel?"spent":""}">${l.value}</span>`).join("")}</div>
+      ${src?`<img class="media blur-img" src="${esc(src)}" alt="صورة مموهة" style="filter:blur(${lv.blur}px)">`:""}
+      <p class="muted">القيمة الحالية: <strong>${lv.value} نقطة</strong></p>
+      <button class="btn-teal" id="blurMore" ${qState.blurLevel>=2?"disabled":""}>🌫️ وضحلي أكثر (−200)</button>`;
+  }
+  if(t==="order"){
+    const items=q.items||[];
+    return `<p class="qtext">${esc(q.text)}</p>
+      <p class="muted">رتّب العناصر الأربعة بالسحب، أو بأزرار ↑ ↓</p>
+      <div class="order-grid">${qState.order.map((itemIdx,pos)=>`
+        <div class="order-item" draggable="true" data-pos="${pos}">
+          <span class="order-num">${pos+1}</span><strong>${esc(items[itemIdx]||"")}</strong>
+          <span class="order-move"><button data-move="${pos}:-1" ${pos===0?"disabled":""} aria-label="تقديم">↑</button>
+          <button data-move="${pos}:1" ${pos===qState.order.length-1?"disabled":""} aria-label="تأخير">↓</button></span>
+        </div>`).join("")}</div>
+      <button class="btn-ghost" id="passTurn">🔄 مرّر الدور للفريق الآخر</button>`;
+  }
+  if(t==="nodots"){
+    return `<p class="muted">✒️ اقرأ النص بدون نقاط:</p>
+      <p class="qtext nodots-text" dir="rtl">${esc(stripDots(q.text))}</p>${qMedia(q,"q")}`;
+  }
+  if(t==="wordtypes"){
+    const word=String(q.answer||"").replace(/\s/g,"");
+    const missing=q.missing>=0?q.missing:Math.floor(word.length/2);
+    return `<span class="kind-badge">${esc(q.kind||"كلمة")}</span>
+      <p class="qtext">${esc(q.text)}</p>
+      <div class="word-tiles" dir="rtl">${[...word].map((ch,i)=>
+        `<span class="word-tile ${i===missing?"missing":""}">${i===missing?"؟":esc(ch)}</span>`).join("")}</div>
+      <p class="muted">ما الحرف الناقص؟ وما الكلمة كاملة؟</p>${qMedia(q,"q")}`;
+  }
+  if(t==="lista"){
+    if(!qState.started)return `<div class="wala-card"><h2>📋 اللستة</h2>
+      <p class="qtext" style="font-size:clamp(1.3rem,3.5vw,2.2rem)">${esc(q.text)}</p>
+      <p class="muted">الحكم يمسح الباركود بجوالـه ليرى القائمة سراً ويعلّم على الإجابات الصحيحة.
+      عندكم 30 ثانية لذكر أكبر عدد ممكن — الخلية بـ3600 نقطة.</p>
+      <img class="qr qr-inline qr-big" src="${refereeQR(q,420)}" alt="QR الحكم">
+      <div class="row" style="justify-content:center">
+        <button id="refJoin" class="${qState.refereeJoined?"btn-teal":"btn-ghost"}">
+          ${qState.refereeJoined?"✅ الحكم انضم":"⚖️ محاكاة انضمام الحكم"}</button>
+        <button class="btn-ready" id="listaStart" ${qState.refereeJoined?"":"disabled"}>▶️ ابدأ 30 ثانية</button>
+      </div>
+      ${qState.refereeJoined?"":'<p class="muted">زر البدء مقفل حتى ينضم الحكم</p>'}</div>`;
+    return `<div class="wala-card"><h2>📋 اللستة — اذكروا بسرعة!</h2>
+      <p class="qtext" style="font-size:clamp(1.3rem,3.5vw,2.2rem)">${esc(q.text)}</p>
+      ${ringHTML(qState.remaining,30,"عدّاد اللستة")}</div>`;
+  }
+  return `${qMedia(q,"q")}<p class="qtext">${esc(q.text)}</p>`;
+}
 function renderQuestion(){
   if(!game||!current){nav("board");return;}
   const q=S.questions.find(x=>x.id===current.qid);if(!q){toast("السؤال محذوف");nav("board");return;}
   const c=catById(current.catId),opp=game.teams[1-game.turn];
-  const wala=isWalaQuestion(q,c);
-  // ولا كلمة: لا صورة ولا اسم ولا نص سؤال على الشاشة — الباركود والتعليمات فقط
-  const questionBody=wala
-    ?`<img class="qr qr-inline" src="${qrImageURL(q,360)}" alt="QR code — امسح بالجوال">
-      ${WALA_INSTRUCTIONS}`
-    :`${qMedia(q,"q")}<p class="qtext">${esc(q.text)}</p>`;
+  initQState(q,c);
+  const t=qState.type,wala=t==="wala";
+  const showValue=t==="blur"?qState.value:current.points;
   app.innerHTML=`<div class="row spread"><button id="backBoard">↩️ العودة للوحة</button>
-    <span class="muted">${esc(c.icon||"")} ${esc(c.name)}</span>
+    <span class="muted">${esc(c.icon||"")} ${esc(c.name)}${SPECIAL_LABELS[t]?" · "+SPECIAL_LABELS[t]:""}</span>
     <button id="reportBtn">🚩 إبلاغ عن خطأ</button></div>
   <section class="card question-card" style="margin-top:1rem">
-    <span class="points-badge">${current.points} نقطة${game.pitArmed?" · 🕳️ حفرة ×2":""}</span>
-    <div class="timer" id="timer">00:00</div>
+    <span class="points-badge">${showValue} نقطة${game.pitArmed?" · 🕳️ حفرة ×2":""}</span>
+    ${wala||t==="lista"?"":`<div class="timer" id="timer">${fmt(timer.sec||0)}</div>
     <div class="row" style="justify-content:center">
       <button id="timerToggle">⏸️ إيقاف</button><button id="timerReset">↺ تصفير</button>
-      ${wala?"":`<button id="qrBtn" class="btn-teal">📱 QR ولا كلمة</button>`}</div>
-    ${questionBody}
-    <button class="btn-primary" id="showAnswer">👀 الإجابة</button></section>
+      <button id="qrBtn" class="btn-teal">📱 QR ولا كلمة</button></div>`}
+    ${specialBody(q,c)}
+    <div style="margin-top:1rem"><button class="btn-primary" id="showAnswer">👀 الإجابة</button></div></section>
   <section class="card" style="margin-top:1rem"><strong>وسائل مساعدة ${esc(opp.name)} (المنافس):</strong>
     <span class="life-icons">${lifeIcons(opp)}</span>
     <div class="row" style="margin-top:.6rem">${opp.lifelines.filter(id=>id!=="pit").map(id=>{
@@ -341,27 +515,86 @@ function renderQuestion(){
       return`<button data-use-life="${id}" ${used?"disabled":""}>${l.icon} ${l.name}</button>`;}).join("")}</div></section>
   ${scorebar()}`;
   bindScorebar();
-  timer={sec:0,running:true,id:setInterval(()=>{if(timer.running){timer.sec++;
-    const el=$("#timer");if(el)el.textContent=fmt(timer.sec);}},1000)};
-  $("#timerToggle").onclick=e=>{timer.running=!timer.running;e.target.textContent=timer.running?"⏸️ إيقاف":"▶️ استئناف";};
-  $("#timerReset").onclick=()=>{timer.sec=0;$("#timer").textContent="00:00";};
-  $("#backBoard").onclick=()=>nav("board"); // لا تستهلك الخلية ولا يتغير الدور
+  if(!wala&&t!=="lista"){
+    if(!timer.id){timer={sec:0,running:true,mode:"up",id:setInterval(()=>{if(timer.running){timer.sec++;
+      const el=$("#timer");if(el)el.textContent=fmt(timer.sec);}},1000)};}
+    $("#timerToggle").onclick=e=>{timer.running=!timer.running;e.target.textContent=timer.running?"⏸️ إيقاف":"▶️ استئناف";};
+    $("#timerReset").onclick=()=>{timer.sec=0;$("#timer").textContent="00:00";};
+    $("#qrBtn").onclick=()=>showQR(q);
+  }
+  $("#backBoard").onclick=()=>{qState=null;nav("board");}; // لا تستهلك الخلية ولا يتغير الدور
   $("#reportBtn").onclick=()=>toast("تم تسجيل البلاغ — عدّل السؤال من لوحة التحكم");
-  const qrBtn=$("#qrBtn");if(qrBtn)qrBtn.onclick=()=>showQR(q);
   $("#showAnswer").onclick=()=>nav("answer");
+  // ولا كلمة
+  const ready=$("#walaReady");if(ready)ready.onclick=()=>{
+    qState.phase="playing";renderQuestion();startCountdown(90);};
+  const wReset=$("#walaReset");if(wReset)wReset.onclick=()=>{renderQuestion();startCountdown(90);};
+  const wBack=$("#walaBack");if(wBack)wBack.onclick=()=>{stopTimer();qState.phase="intro";renderQuestion();};
+  // وضح شوي
+  const blurMore=$("#blurMore");if(blurMore)blurMore.onclick=()=>{
+    if(qState.blurLevel<2){qState.blurLevel++;renderQuestion();}};
+  // ترتيب
+  $$("[data-move]").forEach(b=>b.onclick=()=>{const[pos,d]=b.dataset.move.split(":").map(Number);
+    const j=pos+d;if(j<0||j>=qState.order.length)return;
+    [qState.order[pos],qState.order[j]]=[qState.order[j],qState.order[pos]];renderQuestion();});
+  $$(".order-item").forEach(el=>{
+    el.ondragstart=e=>e.dataTransfer.setData("text/plain",el.dataset.pos);
+    el.ondragover=e=>e.preventDefault();
+    el.ondrop=e=>{e.preventDefault();const from=+e.dataTransfer.getData("text/plain"),to=+el.dataset.pos;
+      const[moved]=qState.order.splice(from,1);qState.order.splice(to,0,moved);renderQuestion();};});
+  const pass=$("#passTurn");if(pass)pass.onclick=()=>{
+    game.turn=1-game.turn;persistGame();toast("الدور الآن: "+game.teams[game.turn].name);renderQuestion();};
+  // اللستة
+  const refJoin=$("#refJoin");if(refJoin)refJoin.onclick=()=>{
+    qState.refereeJoined=true;toast("⚖️ انضم الحكم — جاهز للبدء");renderQuestion();};
+  const listaStart=$("#listaStart");if(listaStart)listaStart.onclick=()=>{
+    if(!qState.refereeJoined)return toast("الحكم لم ينضم بعد");
+    qState.started=true;renderQuestion();startCountdown(30);};
   $$("[data-use-life]").forEach(b=>b.onclick=()=>{opp.usedLifelines.push(b.dataset.useLife);
     persistGame();toast("تم تفعيل وسيلة المساعدة");renderQuestion();});
+  // استئناف العدّاد عند العودة من شاشة الإجابة
+  if(!timer.id&&qState.remaining>0){
+    if(wala&&qState.phase==="playing")startCountdown(qState.remaining,90);
+    else if(t==="lista"&&qState.started)startCountdown(qState.remaining,30);}
+}
+function answerSpecial(q,c){
+  const t=qType(q,c);
+  if(t==="order"){
+    const items=q.items||[],user=qState?qState.order:items.map((_,i)=>i);
+    return `<div class="order-compare">
+      <div><h3>ترتيبكم</h3>${user.map((itemIdx,pos)=>
+        `<p class="${itemIdx===pos?"ok":"bad"}">${pos+1}. ${esc(items[itemIdx]||"")} ${itemIdx===pos?"✓":"✗"}</p>`).join("")}</div>
+      <div><h3>الترتيب الصحيح</h3>${items.map((it,pos)=>
+        `<p>${pos+1}. ${esc(it)}</p>`).join("")}</div></div>`;
+  }
+  if(t==="lista")return `<div class="ref-list answer-list">${(q.items||[]).map(it=>
+    `<span class="ref-item"><span>${esc(it)}</span></span>`).join("")}</div>`;
+  if(t==="blur")return q.qImage?`<img class="media" src="${esc(q.qImage)}" alt="الصورة واضحة">`:"";
+  if(t==="nodots")return `<p class="muted">النص الأصلي بالنقاط:</p>`;
+  if(t==="wordtypes"){
+    const word=String(q.answer||"").replace(/\s/g,"");
+    return `<span class="kind-badge">${esc(q.kind||"كلمة")}</span>
+      <div class="word-tiles" dir="rtl">${[...word].map(ch=>
+        `<span class="word-tile">${esc(ch)}</span>`).join("")}</div>`;
+  }
+  if(t==="letters"){
+    const first=(q.letter||String(q.answer||"").trim()[0]||"");
+    return `<p class="muted">الحرف الأول: <strong class="letters-first">${esc(first)}</strong></p>`;
+  }
+  return "";
 }
 function renderAnswer(){
   if(!game||!current){nav("board");return;}
   const q=S.questions.find(x=>x.id===current.qid);
+  const c=catById(current.catId);initQState(q,c);
   // شاشة الإجابة هي مكان ظهور الصورة والاسم؛ في ولا كلمة الصورة السرية
   // قد تكون محفوظة كصورة سؤال، فنعرضها هنا إن لم توجد صورة إجابة
-  const wala=isWalaQuestion(q,catById(current.catId));
+  const wala=isWalaQuestion(q,c);
   const answerMedia=qMedia(q,"a")||(wala?qMedia(q,"q"):"");
+  const showValue=qState.type==="blur"?qState.value:current.points;
   app.innerHTML=`<section class="card question-card">
-    <span class="points-badge">${current.points} نقطة</span>
-    ${answerMedia}<p class="qtext">${esc(q.answer)}</p>
+    <span class="points-badge">${showValue} نقطة</span>
+    ${answerSpecial(q,c)}${answerMedia}<p class="qtext">${esc(q.answer)}</p>
     ${q.name?`<p class="name" style="font-size:1.6rem;font-weight:900">${esc(q.name)}</p>`:""}
     <div class="row" style="justify-content:center"><button id="backQ">↩️ عودة للسؤال</button>
     <button class="btn-primary" id="whoBtn">🏆 أي فريق؟</button></div></section>`;
@@ -377,7 +610,7 @@ function renderAnswer(){
 function award(teamIndex){
   const cell=game.board[current.catId][current.index];cell.used=true;
   if(teamIndex>=0){
-    let pts=current.points*(game.pitArmed?2:1);
+    let pts=((qState&&qState.type==="blur")?qState.value:current.points)*(game.pitArmed?2:1);
     game.teams[teamIndex].score+=pts;
     const t=game.teams[teamIndex];
     if(t.lifelines.includes("deduct")&&!t.usedLifelines.includes("deduct")&&teamIndex!==game.turn){
@@ -387,7 +620,7 @@ function award(teamIndex){
   }
   if(game.pitArmed){const t=game.teams[game.turn];
     if(!t.usedLifelines.includes("pit"))t.usedLifelines.push("pit");}
-  game.pitArmed=false;game.turn=1-game.turn;current=null;persistGame();
+  game.pitArmed=false;game.turn=1-game.turn;current=null;qState=null;persistGame();
   const done=Object.values(game.board).flat().every(c=>c.used);
   if(done)finishGame();else nav("board");
 }
@@ -458,6 +691,15 @@ function adminQuestions(){
       <label>السؤال<input name="text" required placeholder="نص السؤال"></label>
       <label>الإجابة<input name="answer" required placeholder="نص الإجابة"></label>
       <label>الاسم في QR (ولا كلمة)<input name="name" placeholder="مثال: اسم اللاعب"></label>
+      <label>نوع خاص (اتركه فارغاً ليتبع الفئة)<select name="type">
+        <option value="">حسب الفئة</option>
+        ${Object.entries(SPECIAL_LABELS).map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}
+        <option value="standard">عادي</option></select></label>
+      <label>عناصر ترتيب/لستة (عنصر في كل سطر)<textarea name="itemsText" placeholder="العنصر الأول&#10;الثاني&#10;الثالث&#10;الرابع"></textarea></label>
+      <label>حروف: الحرف الأول<input name="letter" maxlength="2" placeholder="ر"></label>
+      <label>جماد/نبات/إنسان: النوع<select name="kind"><option value="">—</option>
+        <option>جماد</option><option>نبات</option><option>إنسان</option></select></label>
+      <label>الحرف الناقص (رقم موضعه بدءاً من 0)<input name="missing" type="number" min="-1" value="-1"></label>
       ${mediaField("qImage","صورة السؤال","image")}
       ${mediaField("qVideo","فيديو السؤال","video")}
       ${mediaField("qAudio","صوت السؤال","audio")}
@@ -488,11 +730,15 @@ function adminQuestions(){
   $("#qReset").onclick=()=>adminQuestions();
   $("#qForm").onsubmit=async e=>{e.preventDefault();
     const f=Object.fromEntries(new FormData(e.target));f.points=+f.points;
+    f.items=(f.itemsText||"").split("\n").map(x=>x.trim()).filter(Boolean);delete f.itemsText;
+    f.missing=parseInt(f.missing,10);if(isNaN(f.missing))f.missing=-1;
+    if(!f.type)f.type=catType(catById(f.categoryId));
     if(f.id){Object.assign(S.questions.find(q=>q.id===f.id),f);toast("تم تحديث السؤال");}
     else{f.id=uid("q");S.questions.push(f);toast("تمت إضافة السؤال");}
     await save();adminQuestions();};
   $$("[data-edit-q]").forEach(b=>b.onclick=()=>{const q=S.questions.find(x=>x.id===b.dataset.editQ);
     const form=$("#qForm");Object.entries(q).forEach(([k,v])=>{if(form.elements[k])form.elements[k].value=v??"";});
+    if(form.elements.itemsText)form.elements.itemsText.value=(q.items||[]).join("\n");
     $("#qFormTitle").textContent="✏️ تعديل سؤال";window.scrollTo(0,0);});
   $$("[data-qr-q]").forEach(b=>b.onclick=()=>showQR(S.questions.find(x=>x.id===b.dataset.qrQ)));
   $$("[data-del-q]").forEach(b=>b.onclick=async()=>{if(!confirm("حذف هذا السؤال؟"))return;
@@ -503,6 +749,9 @@ function adminCategories(){
   <section class="card"><h3>➕ إضافة فئة</h3><form id="catForm"><div class="grid two">
     <label>الاسم<input name="name" required placeholder="مثال: ولا كلمة"></label>
     <label>أيقونة<input name="icon" placeholder="🤫"></label>
+    <label>المجموعة<input name="group" placeholder="عامة / خاصة / أطفال" value="عامة"></label>
+    <label>نوع الفئة<select name="type"><option value="standard">عادية</option>
+      ${Object.entries(SPECIAL_LABELS).map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></label>
     ${mediaField("image","صورة الفئة","image")}</div>
     <button class="btn-primary" style="margin-top:1rem">💾 حفظ الفئة</button></form></section>
   <div class="grid cats" style="margin-top:1rem">${S.categories.map(c=>`
@@ -550,7 +799,9 @@ async function importRows(rows){
     if(!cat){cat={id:uid("cat"),name:String(r.category||"فئة جديدة"),icon:"❓",image:""};S.categories.push(cat);}
     const key=cat.id+"|"+r.text.trim();
     if(seen.has(key)){skipped++;continue;}seen.add(key);
-    S.questions.push({id:uid("q"),categoryId:cat.id,points:[200,400,600].includes(r.points)?r.points:200,
+    S.questions.push({id:uid("q"),categoryId:cat.id,type:r.type||catType(cat),
+      items:r.items||[],letter:r.letter||"",kind:r.kind||"",missing:r.missing??-1,
+      points:catType(cat)==="lista"?3600:([200,400,600].includes(r.points)?r.points:200),
       text:r.text,answer:r.answer,name:r.name||"",qImage:r.qImage||"",qVideo:r.qVideo||"",
       qAudio:r.qAudio||"",aImage:r.aImage||"",aVideo:r.aVideo||"",aAudio:r.aAudio||""});
     added++;}
