@@ -402,7 +402,7 @@ function renderHome(){
     <div class="sj-gift-art" aria-hidden="true"><span class="gift-box"><i></i></span></div>
     <h2>اهدي أحبابك</h2>
     <p>اهدي من تحب كود تفعيل يلعب فيه حبوة مع أهله وأصدقائه، وخلّي التحدي يوصلهم منك.</p>
-    <button class="sj-btn-red" id="giftBtn">اهدي كود لعب</button>
+    <button class="sj-btn-red" id="giftPlayBtn">اهدي كود لعب</button>
   </section>
   <section class="sj-section sj-faq">
     <h2>الأسئلة الشائعة</h2>
@@ -447,7 +447,7 @@ function renderHome(){
   });
   $("#buyPlay").onclick=()=>{if(activationOn)openActivation();else create();};
   $("#closingCreate").onclick=create;
-  $("#giftBtn").onclick=()=>openActivation();
+  $("#giftPlayBtn").onclick=()=>openActivation();
   $("#videoPlay").onclick=()=>{
     openModal(`<h2>شرح لعبة حبوة</h2>
       <p class="muted">٦ فئات و٣٦ سؤال لفريقين، وكل فريق يختار ٣ وسائل مساعدة.
