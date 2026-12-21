@@ -5,24 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>حبوة | لعبة مسابقات</title>
 <meta name="description" content="حبوة — لعبة مسابقات عربية لفريقين، 6 فئات و36 سؤالاً، لوحة تحكم وQR ووضع تلفزيون.">
-<link rel="icon" href="favicon.png">
-<link rel="apple-touch-icon" href="logo.png">
+<link rel="icon" type="image/png" href="assets/favicon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-512.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="topbar">
-  <button class="brand" data-nav="home" aria-label="حبوة الرئيسية"><img class="brand-logo" src="logo.png" alt=""><span>حبوة<small>HABWAH</small></span></button>
-  <nav>
+  <button id="menuBtn" class="menu-btn" aria-label="القائمة" aria-expanded="false">☰</button>
+  <button class="brand" data-nav="home" aria-label="حبوة الرئيسية"><img class="brand-logo" src="assets/logo-orange.png" alt="حبوة"><span>حبوة<small>HABWAH</small></span></button>
+  <nav id="mainMenu" class="main-menu hidden" aria-label="القائمة الرئيسية">
     <button data-nav="home">العب</button>
     <button data-nav="history">ألعابي</button>
     <button data-nav="admin">لوحة التحكم</button>
     <button id="tvBtn">وضع التلفزيون</button>
     <button id="profileBtn">الملف الشخصي</button>
-    <button id="themeBtn" title="المظهر">🌙</button>
+    <a class="menu-link" href="https://wa.me/966558400522" target="_blank" rel="noreferrer">تواصل معنا</a>
+    <button id="themeBtn" title="المظهر">🌙 المظهر</button>
   </nav>
   <span class="cloud-badge" id="cloudBadge" title="طبقة البيانات">☁️ Firebase</span>
-  <span id="authStatus" class="muted" style="font-size:.85rem"></span>
-  <button id="authBtn" type="button">تسجيل دخول Google</button>
+  <span id="authStatus" class="muted"></span>
+  <button id="authBtn" type="button">تسجيل الدخول</button>
 </header>
 <main id="app" tabindex="-1"></main>
 <div id="toast" role="status" aria-live="polite"></div>
