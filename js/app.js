@@ -43,7 +43,7 @@ function gateCheck(replay){
   return true;
 }
 function openActivation(){
-  openModal(`<img class="hero-logo" src="logo.png" alt=""><h2>تفعيل حبوة</h2>
+  openModal(`<img class="hero-logo" src="assets/logo-orange.png" alt="حبوة"><h2>تفعيل حبوة</h2>
   <p class="muted">أدخل كود التفعيل لبدء لعبة جديدة. إعادة الألعاب السابقة مجانية.</p>
   <input id="actCode" placeholder="HABWA-…" style="text-align:center">
   <div class="row" style="justify-content:center;margin-top:1rem">
@@ -171,48 +171,194 @@ function nav(v){view=v;stopTimer();
   ({home:renderHome,setup:renderSetup,board:renderBoard,question:renderQuestion,
     answer:renderAnswer,winner:renderWinner,admin:renderAdmin,history:renderHistory}[v]||renderHome)();
   window.scrollTo(0,0);}
-document.addEventListener("click",e=>{const b=e.target.closest("[data-nav]");if(b)nav(b.dataset.nav);});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-nav]");
+  if(b){const m=$("#mainMenu");if(m)m.classList.add("hidden");nav(b.dataset.nav);}});
+const menuBtn=$("#menuBtn");
+if(menuBtn)menuBtn.onclick=()=>{const m=$("#mainMenu");const open=m.classList.toggle("hidden")===false;
+  menuBtn.setAttribute("aria-expanded",String(open));};
 $("#tvBtn").onclick=async()=>{document.body.classList.toggle("tv");
   try{if(document.body.classList.contains("tv"))await document.documentElement.requestFullscreen();
       else if(document.fullscreenElement)await document.exitFullscreen();}catch(e){}
   toast(document.body.classList.contains("tv")?"وضع التلفزيون: عرض أفقي كبير — اضغط الزر مجدداً للخروج":"خرجت من وضع التلفزيون");};
 
-// ── Home ─────────────────────────────────────────────────────────
+// ── Home (Seen Jeem-style layout, Habwah branding) ──────────────
+let homeCatIdx=0;
+const HOME_EXPLAIN=[
+ {name:"ولا كلمة",type:"wala",desc:"شخص واحد يمسح الباركود ويرى الصورة والاسم سراً، ويمثّل لفريقه دون أن ينطق ولا كلمة، والبقية يخمّنون."},
+ {name:"وضح شوي",type:"blur",desc:"صورة مموهة قيمتها 600، وكل «وضحلي أكثر» توضح الصورة أكثر وتنقص القيمة 200."},
+ {name:"بدون نقاط",type:"nodots",desc:"نص عربي بدون نقاط على الحروف، اقرأه صح وخمّن المقصود."},
+ {name:"جماد / حيوان / نبات",type:"wordtypes",desc:"كلمة ناقصها حرف، مع نوعها: جماد أو حيوان أو نبات أو إنسان. أكمل الحرف والكلمة."},
+ {name:"ترتيب",type:"order",desc:"أربعة عناصر مبعثرة، رتّبها بالترتيب الصحيح قبل ما يخلص وقتكم."},
+ {name:"حروف",type:"letters",desc:"سؤال إجابته تبدأ بحرف محدد يظهر مضيئاً في شبكة الحروف."},
+ {name:"اللستة",type:"lista",desc:"الحكم يمسح الباركود ويرى القائمة سراً، وعندكم 30 ثانية تذكرون أكبر عدد من الإجابات الصحيحة بـ3600 نقطة."},
+ {name:"تحدي اللاعبين",type:"football",desc:"أسئلة كرة قدم ولاعبين: من يعرف أكثر عن الملاعب والبطولات والنجوم؟"},
+ {name:"خمن الفنان",type:"screen",desc:"أسئلة أفلام ومسلسلات وفنانين: خمّن العمل أو الفنان من التلميحات."}
+];
+function explainCat(item){
+  return S.categories.find(c=>catType(c)===item.type)||S.categories.find(c=>c.id===item.type)||S.categories[0];
+}
 function renderHome(){
-  app.innerHTML=`<section class="hero">
-    <img class="hero-logo" src="logo.png" alt="حبوة"><h1>حبوة</h1>
-    <p>6 فئات · 36 سؤالاً · فريقان · 3 وسائل مساعدة<br>لعبة مسابقات عربية للجوال والتلفزيون</p>
-    <div class="cta"><button class="btn-primary" id="newGame">▶️ إنشاء لعبة</button>
-    <button class="btn-teal" data-nav="history">🎮 ألعابي</button>
-    <button class="btn-ghost" data-nav="admin">🛠️ لوحة التحكم</button></div>
-    ${S.activation&&S.activation.enabled?`<div class="balance-card"><span>رصيد الألعاب الجديدة</span><strong>${balance()??"—"}</strong><button id="actOpen">كود التفعيل</button></div>`:""}
-    </section>
-    <h2 class="section-title">الفئات</h2>
-    <div class="grid cats">${S.categories.map(c=>`
-      <article class="card cat-card">${c.image?`<img src="${esc(c.image)}" alt="">`:""}
-      <div class="body"><strong>${esc(c.icon||"")} ${esc(c.name)}</strong><br>
-      <span class="muted">${qsOf(c.id).length} سؤال</span></div></article>`).join("")}</div>
-    <h2 class="section-title">وسائل المساعدة</h2>
-    <div class="grid cats">${HABWAH_LIFELINES.map(l=>`
-      <article class="card lifeline"><span class="icon">${l.icon}</span><strong>${l.name}</strong>
-      <p class="muted">${l.desc}</p></article>`).join("")}</div>`;
-  $("#newGame").onclick=()=>{if(gateCheck(false))startSetup();};
+  ensureState();
+  const item=HOME_EXPLAIN[homeCatIdx%HOME_EXPLAIN.length];
+  const cat=explainCat(item);
+  const activationOn=S.activation&&S.activation.enabled;
+  const arc=[
+    ["games","ألعاب حبوة","arc-teal",""],
+    ["ramadan","رمضانيات","arc-black",""],
+    ["tournament","إنشاء بطولة","arc-white","🏆"],
+    ["create","إنشاء لعبة","arc-red arc-tall","+"],
+    ["worldcup","كأس العالم","arc-green",""],
+    ["kids","حبوة كيدز","arc-yellow",""],
+    ["students","حبوة STUDENTS","arc-blue",""]];
+  const faqs=[
+    ["كيف أنشئ لعبة؟","اضغط «إنشاء لعبة»، اختر ٦ فئات (كل فريق يختار ٣)، حدّد معلومات الفرق ووسائل المساعدة، وابدأ اللعب."],
+    ["هل فيه تجربة مجانية؟","لعبتك الأولى علينا. بعدها تقدر تفعّل كود لعب أو باقة من زر التفعيل إذا كانت مفعّلة عندك."],
+    ["هل تتكرر الأسئلة؟","حبوة تتتبع الأسئلة اللي لعبتها وتفضّل الأسئلة الجديدة كل ما أمكن."],
+    ["أقدر أكمل لعبة بديتها؟","ايه، اللعبة الجارية محفوظة وتقدر تستأنفها من «ألعابي»."],
+    ["هل فيه نصف نقاط؟","لا، نقاط السؤال كاملة للفريق اللي يجاوب صح: ٢٠٠ أو ٤٠٠ أو ٦٠٠."],
+    ["إجابة السنة قريبة، تنحسب؟","إذا كانت الإجابة سنة وفرقها سنة واحدة (±١) يقدر الحكم يحتسبها صح باتفاق الفريقين."],
+    ["لقيت خطأ في سؤال، وش أسوي؟","اضغط «إبلاغ عن خطأ» في شاشة السؤال، وتقدر تعدّل السؤال من لوحة التحكم."],
+    ["أقدر أختار أي سؤال؟","ايه، الفريق صاحب الدور يختار أي خلية متاحة في اللوحة، حتى من فئات الخصم."],
+    ["كم وقت الإجابة؟","الفريق صاحب الدور عنده ٦٠ ثانية، وإذا ما جاوب يقدر الفريق الثاني يسرق الإجابة خلال ١٠ ثواني."]];
+  app.innerHTML=`<div class="sj-home">
+  <section class="sj-hero">
+    <div class="sj-confetti" aria-hidden="true">${Array.from({length:26},(_,i)=>
+      `<i style="inset-inline-start:${(i*37)%100}%;top:${(i*53)%88}%;transform:rotate(${(i*29)%70-35}deg)"></i>`).join("")}</div>
+    <img class="sj-hero-logo" src="assets/logo-white.png" alt="حبوة">
+    <h1 class="sj-slogan">السؤال علينا… والجواب عليكم</h1>
+    <p class="sj-hero-sub">٦ فئات، ٣٦ سؤال، ومعاهم ٣ وسائل مساعدة</p>
+    ${activationOn?`<div class="balance-card"><span>رصيد الألعاب الجديدة</span><strong>${balance()??"—"}</strong><button id="actOpen">كود التفعيل</button></div>`:""}
+  </section>
+  <section class="sj-arc-wrap" aria-label="أقسام حبوة">
+    <div class="sj-arc">${arc.map(([id,label,cls,mark])=>`
+      <button class="sj-arc-card ${cls}" data-home-action="${id}">
+        ${mark?`<span class="sj-arc-mark">${mark}</span>`:""}<span>${label}</span></button>`).join("")}
+    </div>
+  </section>
+  <section class="sj-section sj-intro">
+    <h2>حبوة</h2>
+    <p>لعبة مسابقات جماعية لفريقين، فيها فئات كثيرة وأسئلة متنوعة تناسب الكبار والطلاب والصغار.
+    اختاروا فئاتكم، تنافسوا على ٣٦ سؤال، واستخدموا وسائل المساعدة بذكاء عشان تفوزون.</p>
+    <div class="sj-video-frame">
+      <button class="sj-video-play" id="videoPlay" aria-label="شرح اللعبة">▶</button>
+      <span>شرح لعبة حبوة</span>
+    </div>
+    <button class="sj-btn-red sj-btn-wide" id="buyPlay">${activationOn?"اشتر باقة والعب":"إنشاء لعبة"}</button>
+  </section>
+  <section class="sj-section sj-explain">
+    <h2>شرح الفئات</h2>
+    <p class="sj-section-sub">تعرّف على الفئات الخاصة قبل ما تبدأ اللعب</p>
+    <div class="sj-slider">
+      <button class="sj-arrow" id="explainPrev" aria-label="الفئة السابقة">›</button>
+      <figure class="sj-explain-card">
+        ${cat&&cat.image?`<img src="${esc(cat.image)}" alt="">`:`<span class="sj-explain-icon">${esc(cat?cat.icon||"❓":"❓")}</span>`}
+        <figcaption>${esc(item.name)}</figcaption>
+      </figure>
+      <button class="sj-arrow" id="explainNext" aria-label="الفئة التالية">‹</button>
+    </div>
+    <div class="sj-dots">${HOME_EXPLAIN.map((_,i)=>
+      `<span class="${i===homeCatIdx%HOME_EXPLAIN.length?"on":""}"></span>`).join("")}</div>
+    <button class="sj-btn-red" id="explainStart">ابدأ الشرح</button>
+  </section>
+  <section class="sj-section sj-lifelines-sec">
+    <h2>وسائل المساعدة</h2>
+    <p class="sj-section-sub">كل فريق يختار ٣ وسائل من ٥ قبل بداية اللعبة</p>
+    <div class="sj-life-list">${HABWAH_LIFELINES.map(l=>`
+      <article class="sj-life-row">
+        <span class="sj-life-icon" style="background:${l.color}">${l.icon}</span>
+        <div><strong>${l.name}</strong><p>${l.desc}</p></div>
+        <span class="sj-life-when">${l.when}</span>
+      </article>`).join("")}</div>
+  </section>
+  <section class="sj-section sj-gift">
+    <div class="sj-gift-art" aria-hidden="true"><span class="gift-box"><i></i></span></div>
+    <h2>اهدي أحبابك</h2>
+    <p>اهدي من تحب كود تفعيل يلعب فيه حبوة مع أهله وأصدقائه، وخلّي التحدي يوصلهم منك.</p>
+    <button class="sj-btn-red" id="giftBtn">اهدي كود لعب</button>
+  </section>
+  <section class="sj-section sj-faq">
+    <h2>الأسئلة الشائعة</h2>
+    ${faqs.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join("")}
+  </section>
+  <section class="sj-section sj-closing">
+    <h2>جاهزين تلعبون؟</h2>
+    <p>لعبتك الأولى علينا، جرّبها الحين</p>
+    <button class="sj-btn-red sj-btn-wide" id="closingCreate">إنشاء لعبة</button>
+  </section>
+  <footer class="sj-footer">
+    <img class="sj-footer-logo" src="assets/logo-orange.png" alt="حبوة">
+    <nav><button data-nav="home">العب</button><button data-nav="history">ألعابي</button>
+    <button data-nav="admin">لوحة التحكم</button>
+    <a href="https://wa.me/966558400522" target="_blank" rel="noreferrer">تواصل معنا</a></nav>
+    <small>© حبوة — لعبة مسابقات عربية للجوال والتلفزيون</small>
+  </section>
+  </div>`;
+  const create=()=>{if(gateCheck(false))startSetup();};
+  const themed=(ids,msg,filter)=>{
+    if(!gateCheck(false))return;
+    const preset=(ids||[]).filter(id=>catById(id)&&qsOf(id).length>=6);
+    startSetup(preset);
+    if(filter&&setup){setup.filter=filter;renderSetup();}
+    if(msg)toast(msg);};
+  $$("[data-home-action]").forEach(b=>b.onclick=()=>{
+    const a=b.dataset.homeAction;
+    if(a==="create")create();
+    else if(a==="games")nav("history");
+    else if(a==="tournament"){
+      openModal(`<h2>🏆 إنشاء بطولة</h2>
+        <p class="muted">أنشئ لعبة بطولة بين فريقين بـ٦ فئات و٣٦ سؤال، والفائز صاحب أعلى مجموع.</p>
+        <div class="row" style="justify-content:center">
+        <button class="btn-primary" id="tourStart">ابدأ البطولة</button>
+        <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
+      $("#tourStart").onclick=()=>{closeModal();if(!gateCheck(false))return;
+        startSetup();if(setup){setup.gameName="بطولة حبوة";renderSetup();}};}
+    else if(a==="ramadan")themed(["general","history","food"],"رمضانيات: اختر بقية فئاتك","خاصة");
+    else if(a==="worldcup")themed(["football","general"],"كأس العالم: بدينا لك بكرة القدم، أكمل اختيار الفئات");
+    else if(a==="kids")themed(["wordtypes","letters","general"],"حبوة كيدز: فئات خفيفة للصغار، أكمل الاختيار");
+    else if(a==="students")themed(["science","history","geo","general"],"حبوة STUDENTS: أكمل اختيار الفئات");
+  });
+  $("#buyPlay").onclick=()=>{if(activationOn)openActivation();else create();};
+  $("#closingCreate").onclick=create;
+  $("#giftBtn").onclick=()=>openActivation();
+  $("#videoPlay").onclick=()=>{
+    openModal(`<h2>شرح لعبة حبوة</h2>
+      <p class="muted">٦ فئات و٣٦ سؤال لفريقين، وكل فريق يختار ٣ وسائل مساعدة.
+      الفريق صاحب الدور يختار أي سؤال من اللوحة، وعنده ٦٠ ثانية للإجابة،
+      وإذا ما جاوب يقدر الخصم يسرق الإجابة خلال ١٠ ثواني.</p>
+      <div class="row" style="justify-content:center">
+      <button class="btn-primary" id="videoCreate">إنشاء لعبة</button>
+      <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
+    $("#videoCreate").onclick=()=>{closeModal();create();};};
+  $("#explainPrev").onclick=()=>{homeCatIdx=(homeCatIdx-1+HOME_EXPLAIN.length)%HOME_EXPLAIN.length;renderHome();
+    document.querySelector(".sj-explain").scrollIntoView();};
+  $("#explainNext").onclick=()=>{homeCatIdx=(homeCatIdx+1)%HOME_EXPLAIN.length;renderHome();
+    document.querySelector(".sj-explain").scrollIntoView();};
+  $("#explainStart").onclick=()=>{
+    openModal(`${cat&&cat.image?`<img class="media" src="${esc(cat.image)}" alt="">`:""}
+      <h2>${esc(item.name)}</h2><p class="muted" style="font-size:1.1rem;line-height:1.8">${esc(item.desc)}</p>
+      <div class="row" style="justify-content:center">
+      <button class="btn-primary" id="explainCreate">العب بهذه الفئة</button>
+      <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
+    $("#explainCreate").onclick=()=>{closeModal();
+      if(!gateCheck(false))return;startSetup(cat?[cat.id]:[]);};};
   const ao=$("#actOpen");if(ao)ao.onclick=openActivation;
 }
 
 // ── Setup ────────────────────────────────────────────────────────
 function startSetup(presetCats,replay){
-  setup={replay:!!replay,cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
+  setup={replay:!!replay,gameName:"",cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
     filter:"الكل",search:"",
     teams:[{name:"الفريق الأول",players:""},{name:"الفريق الثاني",players:""}]};
   nav("setup");
 }
 function setupCatCard(c){
   const sel=setup.cats.includes(c.id),special=catType(c)!=="standard";
+  const pickIdx=setup.cats.indexOf(c.id);
+  const pickLabel=sel?(pickIdx<3?"الفريق الأول":"الفريق الثاني"):"";
   return `<button class="setup-cat ${sel?"selected":""}" data-cat="${c.id}" data-name="${esc(c.name)}"
       aria-pressed="${sel}">
     <span class="setup-cat-img">${c.image?`<img src="${esc(c.image)}" alt="">`:`<span class="setup-cat-icon">${esc(c.icon||"❓")}</span>`}
-      ${sel?'<span class="setup-check">✓</span>':""}
+      ${sel?`<span class="setup-check">✓</span><span class="setup-pick-team ${pickIdx<3?"t1":"t2"}">${pickLabel}</span>`:""}
       ${special?`<span class="setup-type-badge">${esc(SPECIAL_LABELS[catType(c)]||"خاصة")}</span>`:""}</span>
     <span class="setup-cat-strip">${esc(c.icon||"")} ${esc(c.name)}</span>
     <span class="setup-cat-meta">${qsOf(c.id).length} سؤال · ${esc(c.group||"عامة")}</span>
@@ -229,7 +375,8 @@ function renderSetup(){
   const byGroup={};
   visible.forEach(c=>{(byGroup[c.group||"عامة"]=byGroup[c.group||"عامة"]||[]).push(c);});
   app.innerHTML=`<h1 class="section-title">إنشاء لعبة</h1>
-  <h2>1) اختر 6 فئات <span class="muted">(${setup.cats.length}/6)</span></h2>
+  <h2>1) اختر فئاتكم — كل فريق ٣ فئات <span class="muted">(${setup.cats.length}/6)</span></h2>
+  <p class="muted">أول ٣ فئات تختارها للفريق الأول، والثلاث اللي بعدها للفريق الثاني.</p>
   <div class="setup-tools">
     <div class="setup-filters" role="tablist">${groups.map(g=>
       `<button data-filter="${esc(g)}" class="${setup.filter===g?"active":""}">${esc(g)}</button>`).join("")}</div>
@@ -240,17 +387,22 @@ function renderSetup(){
     <h3 class="setup-group-title">${esc(g)}</h3>
     <div class="setup-cats">${list.map(setupCatCard).join("")}</div>`).join("")
     ||'<p class="muted">لا فئات مطابقة للبحث/التصفية</p>'}
-  <h2 class="section-title">2) الفريقان</h2>
-  <div class="grid two">${setup.teams.map((t,i)=>`
-    <section class="card ${i===0?"team-a":"team-b"}"><h3>${i===0?"🟢":"🔴"} فريق ${i+1}</h3>
+  <h2 class="section-title">2) حدّد معلومات الفرق</h2>
+  <label class="game-name-field">اسم اللعبة<input id="gameName" value="${esc(setup.gameName||"")}" placeholder="مثال: تحدي الجمعة"></label>
+  <div class="grid two" style="margin-top:1rem">${setup.teams.map((t,i)=>`
+    <section class="card ${i===0?"team-a":"team-b"}"><h3>${i===0?"🟢 الفريق الأول":"🔴 الفريق الثاني"}</h3>
+    <div class="setup-team-lives">${setup.lifelines.map(id=>{const l=lifeById(id);
+      return `<span title="${l.name}" style="background:${l.color}">${l.icon}</span>`;}).join("")}</div>
     <label>اسم الفريق<input data-team="${i}" data-field="name" value="${esc(t.name)}"></label>
     <label style="margin-top:.7rem">اللاعبون (اسم في كل سطر)<textarea data-team="${i}" data-field="players" placeholder="لاعب 1&#10;لاعب 2">${esc(t.players)}</textarea></label></section>`).join("")}</div>
   <h2 class="section-title">3) اختر 3 وسائل مساعدة <span class="muted">(${setup.lifelines.length}/3)</span></h2>
   <div class="grid cats">${HABWAH_LIFELINES.map(l=>`
     <button class="card lifeline ${setup.lifelines.includes(l.id)?"selected":""}" data-life="${l.id}">
-    <span class="icon">${l.icon}</span><strong>${l.name}</strong><p class="muted">${l.desc}</p></button>`).join("")}</div>
-  <div class="cta"><button class="btn-primary" id="startBtn">🚀 ابدأ اللعبة</button></div>`;
-  function syncTeams(){$$("[data-team]").forEach(inp=>setup.teams[+inp.dataset.team][inp.dataset.field]=inp.value);}
+    <span class="icon sj-life-icon" style="background:${l.color}">${l.icon}</span><strong>${l.name}</strong>
+    <p class="muted">${l.desc}</p><span class="sj-life-when">${l.when}</span></button>`).join("")}</div>
+  <div class="cta"><button class="btn-primary sj-start-wide" id="startBtn">ابدأ اللعب</button></div>`;
+  function syncTeams(){$$("[data-team]").forEach(inp=>setup.teams[+inp.dataset.team][inp.dataset.field]=inp.value);
+    const gn=$("#gameName");if(gn)setup.gameName=gn.value;}
   $$("[data-cat]").forEach(b=>b.onclick=()=>{const id=b.dataset.cat;syncTeams();
     if(setup.cats.includes(id))setup.cats=setup.cats.filter(x=>x!==id);
     else if(setup.cats.length<6)setup.cats.push(id);else return toast("اخترت 6 فئات بالفعل");
@@ -289,7 +441,7 @@ function pickQuestions(catId){
   return cells;
 }
 function newGame(){
-  game={id:uid("game"),date:new Date().toISOString(),cats:[...setup.cats],
+  game={id:uid("game"),name:(setup.gameName||"").trim(),date:new Date().toISOString(),cats:[...setup.cats],
     teams:setup.teams.map(t=>({name:t.name.trim(),players:t.players.split("\n").map(s=>s.trim()).filter(Boolean),
       score:0,lifelines:[...setup.lifelines],usedLifelines:[]})),
     board:Object.fromEntries(setup.cats.map(id=>[id,pickQuestions(id)])),
@@ -302,8 +454,10 @@ function newGame(){
 }
 
 // ── Board / score ────────────────────────────────────────────────
+const LIFE_ALIAS={deduct:"trap"};
+function lifeById(id){return HABWAH_LIFELINES.find(x=>x.id===(LIFE_ALIAS[id]||id))||HABWAH_LIFELINES[0];}
 function lifeIcons(team){return team.lifelines.map(id=>{
-  const l=HABWAH_LIFELINES.find(x=>x.id===id);
+  const l=lifeById(id);
   return`<span class="${team.usedLifelines.includes(id)?"off":""}" title="${l.name}">${l.icon}</span>`;}).join("");}
 function scorebar(){
   if(!game)return"";
@@ -342,11 +496,11 @@ function renderBoard(){
     ${sjSidePanel(game.teams[0],0)}
     <div class="sj-main">
       <div class="sj-toolbar">
-        <span class="sj-logo"><img src="logo.png" alt="">حبوة</span>
-        <span class="sj-turn-badge">دور فريق : ${esc(pitTeam.name)}
+        <span class="sj-logo"><img src="assets/logo-white.png" alt="حبوة"></span>
+        <span class="sj-turn-badge">${game.name?esc(game.name)+" · ":""}دور فريق : ${esc(pitTeam.name)}
           <button id="swapTurn" title="تبديل الدور" aria-label="تبديل الدور">🔀</button></span>
         <span class="sj-controls">
-          ${canPit?`<button id="pitBtn" class="${game.pitArmed?"armed":""}">🕳️ الحفرة${game.pitArmed?" مفعّلة":""}</button>`:""}
+          ${canPit?`<button id="pitBtn" class="${game.pitArmed?"armed":""}">🕳️ الحفرة${game.pitArmed?" مفعّلة: صح = تكسب وتنخصم من خصمك":""}</button>`:""}
           <button id="endGame">إنهاء اللعبة ⏻</button>
           <button id="exitBoard">الخروج ⎋</button>
         </span>
@@ -361,6 +515,10 @@ function renderBoard(){
             <span class="sj-cat-name">${esc(c.name)}</span></div>
           <div class="sj-unit-cells">${left.map(i=>sjCell(catId,cells[i],i)).join("")}</div>
         </section>`;}).join("")}</div>
+      <div class="sj-bottom-scores">${game.teams.map((t,i)=>`
+        <div class="sj-bottom-score ${game.turn===i?"turn":""}">
+          <strong>${esc(t.name)}</strong><span>${t.score}</span>
+          <span class="sj-bottom-lives">${lifeIcons(t)}</span></div>`).join("")}</div>
     </div>
     ${sjSidePanel(game.teams[1],1)}
   </div>`;
@@ -490,10 +648,21 @@ function specialBody(q,c){
   }
   return `${qMedia(q,"q")}<p class="qtext">${esc(q.text)}</p>`;
 }
+function answerSeconds(){
+  try{const v=+localStorage.getItem("habwa-answer-sec");return [30,60,90].includes(v)?v:60;}
+  catch(e){return 60;}}
+function startAnswerTimer(total,phase){
+  stopTimer();
+  timer={sec:total,running:true,mode:"down",phase:phase||"answer",id:setInterval(()=>{
+    if(!timer.running)return;
+    timer.sec=Math.max(0,timer.sec-1);
+    const el=$("#timer");if(el)el.textContent=fmt(timer.sec);
+    if(timer.sec<=0){const ph=timer.phase;stopTimer();
+      toast(ph==="steal"?"⏰ انتهت ثواني السرقة!":"⏰ انتهى الوقت! يقدر الخصم يسرق الإجابة");}},1000)};}
 function renderQuestion(){
   if(!game||!current){nav("board");return;}
   const q=S.questions.find(x=>x.id===current.qid);if(!q){toast("السؤال محذوف");nav("board");return;}
-  const c=catById(current.catId),opp=game.teams[1-game.turn];
+  const c=catById(current.catId),opp=game.teams[1-game.turn],cur=game.teams[game.turn];
   initQState(q,c);
   const t=qState.type,wala=t==="wala";
   const showValue=t==="blur"?qState.value:current.points;
@@ -501,25 +670,34 @@ function renderQuestion(){
     <span class="muted">${esc(c.icon||"")} ${esc(c.name)}${SPECIAL_LABELS[t]?" · "+SPECIAL_LABELS[t]:""}</span>
     <button id="reportBtn">🚩 إبلاغ عن خطأ</button></div>
   <section class="card question-card" style="margin-top:1rem">
-    <span class="points-badge">${showValue} نقطة${game.pitArmed?" · 🕳️ حفرة ×2":""}</span>
-    ${wala||t==="lista"?"":`<div class="timer" id="timer">${fmt(timer.sec||0)}</div>
+    <span class="points-badge">${showValue} نقطة${game.pitArmed?" · 🕳️ الحفرة مفعّلة":""}</span>
+    ${wala||t==="lista"?"":`<div class="timer" id="timer">${fmt(timer.id?timer.sec:answerSeconds())}</div>
+    <p class="muted" id="timerPhase">${timer.phase==="steal"?"⚡ سرقة الإجابة: دور "+esc(opp.name):"دور "+esc(cur.name)+" للإجابة"}</p>
     <div class="row" style="justify-content:center">
-      <button id="timerToggle">⏸️ إيقاف</button><button id="timerReset">↺ تصفير</button>
+      <button id="timerToggle">⏸️ إيقاف</button><button id="timerReset">↺ إعادة الوقت</button>
+      <button id="stealBtn" class="btn-teal">⚡ سرقة الإجابة (١٠ ثواني)</button>
+      <label class="timer-setting">وقت الإجابة
+        <select id="answerSec">${[30,60,90].map(v=>`<option value="${v}" ${v===answerSeconds()?"selected":""}>${v} ثانية</option>`).join("")}</select></label>
       <button id="qrBtn" class="btn-teal">📱 QR ولا كلمة</button></div>`}
     ${specialBody(q,c)}
     <div style="margin-top:1rem"><button class="btn-primary" id="showAnswer">👀 الإجابة</button></div></section>
-  <section class="card" style="margin-top:1rem"><strong>وسائل مساعدة ${esc(opp.name)} (المنافس):</strong>
-    <span class="life-icons">${lifeIcons(opp)}</span>
-    <div class="row" style="margin-top:.6rem">${opp.lifelines.filter(id=>id!=="pit").map(id=>{
-      const l=HABWAH_LIFELINES.find(x=>x.id===id),used=opp.usedLifelines.includes(id);
-      return`<button data-use-life="${id}" ${used?"disabled":""}>${l.icon} ${l.name}</button>`;}).join("")}</div></section>
+  <section class="card" style="margin-top:1rem"><strong>وسائل مساعدة ${esc(cur.name)}:</strong>
+    <span class="life-icons">${lifeIcons(cur)}</span>
+    <div class="row" style="margin-top:.6rem">${cur.lifelines.filter(id=>id!=="pit").map(id=>{
+      const l=lifeById(id),used=cur.usedLifelines.includes(id)||cur.usedLifelines.includes(LIFE_ALIAS[id]||"");
+      return`<button data-use-life="${id}" ${used?"disabled":""} title="${esc(l.desc)}">${l.icon} ${l.name}</button>`;}).join("")}</div>
+    ${qState.trapBy!==undefined&&qState.trapBy!==null?`<p class="muted">🪤 الفخ مفعّل: السؤال عند ${esc(opp.name)} — إذا ما جاوب صح يخسر ${showValue} نقطة</p>`:""}
+    </section>
   ${scorebar()}`;
   bindScorebar();
   if(!wala&&t!=="lista"){
-    if(!timer.id){timer={sec:0,running:true,mode:"up",id:setInterval(()=>{if(timer.running){timer.sec++;
-      const el=$("#timer");if(el)el.textContent=fmt(timer.sec);}},1000)};}
+    if(!timer.id)startAnswerTimer(answerSeconds(),"answer");
     $("#timerToggle").onclick=e=>{timer.running=!timer.running;e.target.textContent=timer.running?"⏸️ إيقاف":"▶️ استئناف";};
-    $("#timerReset").onclick=()=>{timer.sec=0;$("#timer").textContent="00:00";};
+    $("#timerReset").onclick=()=>{startAnswerTimer(answerSeconds(),"answer");renderQuestion();};
+    $("#stealBtn").onclick=()=>{startAnswerTimer(10,"steal");renderQuestion();
+      toast("⚡ ١٠ ثواني لسرقة الإجابة: "+opp.name);};
+    $("#answerSec").onchange=e=>{try{localStorage.setItem("habwa-answer-sec",e.target.value);}catch(err){}
+      startAnswerTimer(answerSeconds(),"answer");renderQuestion();};
     $("#qrBtn").onclick=()=>showQR(q);
   }
   $("#backBoard").onclick=()=>{qState=null;nav("board");}; // لا تستهلك الخلية ولا يتغير الدور
@@ -550,8 +728,15 @@ function renderQuestion(){
   const listaStart=$("#listaStart");if(listaStart)listaStart.onclick=()=>{
     if(!qState.refereeJoined)return toast("الحكم لم ينضم بعد");
     qState.started=true;renderQuestion();startCountdown(30);};
-  $$("[data-use-life]").forEach(b=>b.onclick=()=>{opp.usedLifelines.push(b.dataset.useLife);
-    persistGame();toast("تم تفعيل وسيلة المساعدة");renderQuestion();});
+  $$("[data-use-life]").forEach(b=>b.onclick=()=>{const id=b.dataset.useLife;
+    cur.usedLifelines.push(id);persistGame();
+    if(id==="trap"||id==="deduct"){qState.trapBy=game.turn;
+      toast("🪤 الفخ: السؤال انتقل إلى "+opp.name+" — إذا ما جاوب صح يخسر نقاطه");}
+    else if(id==="bench")toast("🪑 استريح: أقوى لاعب عند "+opp.name+" خارج هذا السؤال");
+    else if(id==="double")toast("↔️ جاوب جوابين: عندكم فرصتين للإجابة");
+    else if(id==="call")toast("📞 اتصال بصديق: اتصلوا بصديقكم الآن");
+    else toast("تم تفعيل وسيلة المساعدة");
+    renderQuestion();});
   // استئناف العدّاد عند العودة من شاشة الإجابة
   if(!timer.id&&qState.remaining>0){
     if(wala&&qState.phase==="playing")startCountdown(qState.remaining,90);
@@ -609,14 +794,18 @@ function renderAnswer(){
 }
 function award(teamIndex){
   const cell=game.board[current.catId][current.index];cell.used=true;
+  const basePts=(qState&&qState.type==="blur")?qState.value:current.points;
   if(teamIndex>=0){
-    let pts=((qState&&qState.type==="blur")?qState.value:current.points)*(game.pitArmed?2:1);
-    game.teams[teamIndex].score+=pts;
-    const t=game.teams[teamIndex];
-    if(t.lifelines.includes("deduct")&&!t.usedLifelines.includes("deduct")&&teamIndex!==game.turn){
-      // وسيلة الخصم تُستخدم يدوياً من اللوحة عبر +/- عند الحاجة
-    }
-    toast(`+${pts} لـ${t.name}`);
+    game.teams[teamIndex].score+=basePts;
+    let msg=`+${basePts} لـ${game.teams[teamIndex].name}`;
+    if(game.pitArmed&&teamIndex===game.turn){
+      game.teams[1-game.turn].score-=basePts;
+      msg+=` · 🕳️ الحفرة: −${basePts} من ${game.teams[1-game.turn].name}`;}
+    toast(msg);
+  }else if(qState&&qState.trapBy!==undefined&&qState.trapBy!==null){
+    const loser=1-qState.trapBy;
+    game.teams[loser].score-=basePts;
+    toast(`🪤 الفخ نجح: −${basePts} من ${game.teams[loser].name}`);
   }
   if(game.pitArmed){const t=game.teams[game.turn];
     if(!t.usedLifelines.includes("pit"))t.usedLifelines.push("pit");}
@@ -946,7 +1135,7 @@ window.addEventListener("habwah-auth",e=>{
 const profileBtn=$("#profileBtn");
 if(profileBtn)profileBtn.onclick=()=>{
   ensureState();const u=HabwahDB.user;
-  openModal(`<img class="hero-logo" src="logo.png" alt=""><h2>الملف الشخصي</h2>
+  openModal(`<img class="hero-logo" src="assets/logo-orange.png" alt="حبوة"><h2>الملف الشخصي</h2>
   <p>${u?"👤 "+esc(u.displayName||u.email||"مسجّل دخول"):"غير مسجّل — سجّل دخول Google للمزامنة السحابية"}</p>
   <p class="muted">رصيد الألعاب الجديدة: <strong>${balance()??"—"}</strong>
   ${activeCode()?"· الكود: <span dir='ltr'>"+esc(activeCode())+"</span>":""}</p>
