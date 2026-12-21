@@ -1864,10 +1864,10 @@ function passwordStrength(pw){
 }
 function passwordOk(pw){
   pw=String(pw||"");
-  return pw.length>=10&&/[A-Za-z]/.test(pw)&&/\d/.test(pw)
-    &&(/[A-Z]/.test(pw)||/[^A-Za-z0-9]/.test(pw))&&passwordStrength(pw)>=3;
+  return pw.length>=10&&/[a-z]/.test(pw)&&/[A-Z]/.test(pw)&&/\d/.test(pw)
+    &&/[^A-Za-z0-9]/.test(pw)&&passwordStrength(pw)>=3;
 }
-const PASSWORD_HINT="اختر كلمة مرور قوية ما استخدمتها قبل: 10 أحرف على الأقل، فيها حروف وأرقام وحرف كبير أو رمز. إذا حذّرك المتصفح إن كلمة المرور مسرّبة، غيّرها فوراً ولا تستخدمها هنا.";
+const PASSWORD_HINT="اختر كلمة مرور قوية ما استخدمتها قبل: 10 أحرف على الأقل، فيها حرف كبير وحرف صغير ورقم ورمز. إذا حذّرك المتصفح إن كلمة المرور مسرّبة، غيّرها فوراً ولا تستخدمها هنا.";
 function bindPasswordTools(root){
   $$("[data-pw-toggle]",root||document).forEach(btn=>{
     btn.onclick=()=>{
