@@ -94,20 +94,32 @@ function mediaHTML(url,kind,label){
 function qMedia(q,prefix){return mediaHTML(q[prefix+"Image"],"image","صورة")+mediaHTML(q[prefix+"Video"],"video","فيديو")+mediaHTML(q[prefix+"Audio"],"audio","صوت");}
 
 // ── QR reveal (ولا كلمة) ─────────────────────────────────────────
+// ولا كلمة: الصورة/الاسم سرّيان — لا يظهران على شاشة السؤال أبداً،
+// فقط الباركود مع التعليمات. تظهر الصورة والاسم في صفحة QR بعد
+// المسح، وعلى شاشة الإجابة فقط.
+function isWalaQuestion(q,c){
+  const cat=c||(q&&catById(q.categoryId));
+  return !!cat&&(cat.id==="wala"||String(cat.name||"").includes("ولا كلمة"));
+}
 function revealURL(q){
-  const p=new URLSearchParams({reveal:"1",name:q.name||"",text:q.text||"",img:q.qImage||"",video:q.qVideo||"",audio:q.qAudio||""});
+  // الصورة السرية قد تكون محفوظة كصورة سؤال أو صورة إجابة
+  const p=new URLSearchParams({reveal:"1",name:q.name||"",text:q.text||"",
+    img:q.qImage||q.aImage||"",video:q.qVideo||q.aVideo||"",audio:q.qAudio||q.aAudio||""});
   return location.href.split("#")[0].split("?")[0]+"?"+p.toString();
 }
+function qrImageURL(q,size){
+  return `https://api.qrserver.com/v1/create-qr-code/?size=${size||320}x${size||320}&margin=8&data=${encodeURIComponent(revealURL(q))}`;
+}
+const WALA_INSTRUCTIONS=`<p class="muted">🤫 محتوى سري: اختاروا شخصاً واحداً فقط ليمسح الباركود بجوالـه، وهو الوحيد المسموح له برؤية الصورة والاسم — دون أن ينطق ولا كلمة! بقية اللاعبين يخمّنون من تمثيله.</p>`;
 function showQR(q){
   const url=revealURL(q);
-  const qr=`https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=8&data=${encodeURIComponent(url)}`;
+  // لا نطبع الرابط نصياً: عنوانه يحمل الاسم والصورة ويكشف السر على الشاشة المشتركة
   openModal(`<h2>📱 امسح QR من أي جوال</h2>
-    <img class="qr" src="${qr}" alt="QR code">
-    <p class="muted">محتوى سري بالـ QR: اختاروا شخصاً واحداً فقط ليمسح الباركود، وهو الوحيد المسموح له بتصويره. تظهر صورة السؤال واسمه كبيرة على جواله.</p>
-    <p style="word-break:break-all" dir="ltr">${esc(url)}</p>
+    <img class="qr" src="${qrImageURL(q)}" alt="QR code">
+    ${WALA_INSTRUCTIONS}
     <div class="row" style="justify-content:center"><button class="btn-teal" id="copyReveal">نسخ الرابط</button>
     <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
-  $("#copyReveal").onclick=async()=>{try{await navigator.clipboard.writeText(url);toast("تم نسخ رابط QR");}catch(e){toast("انسخ الرابط يدوياً");}};
+  $("#copyReveal").onclick=async()=>{try{await navigator.clipboard.writeText(url);toast("تم نسخ رابط QR");}catch(e){toast("تعذّر النسخ");}};
 }
 function openModal(html){$("#modalCard").innerHTML=html;$("#modal").classList.remove("hidden");}
 window.closeModal=()=>$("#modal").classList.add("hidden");
@@ -244,27 +256,58 @@ function bindScorebar(){$$("[data-adj]").forEach(b=>b.onclick=()=>{
   const[i,d]=b.dataset.adj.split(":");game.teams[+i].score+=+d;persistGame();
   if(view==="board")renderBoard();else if(view==="question")renderQuestion();});}
 function persistGame(){S.currentGame=game;save();}
+function sjCell(catId,cell,i){
+  return `<button class="sj-cell ${cell.used?"used":""}" data-cell="${catId}:${i}" ${cell.used?"disabled":""} aria-label="${cell.points} نقطة">${cell.points}</button>`;
+}
+function sjSidePanel(t,i){
+  const isTurn=game.turn===i;
+  return `<aside class="sj-side ${i===0?"sj-blue":"sj-red"} ${isTurn?"turn":""}" aria-label="${esc(t.name)}">
+    <div class="sj-team-name">${esc(t.name)}</div>
+    <div class="sj-scorebox">
+      <button data-adj="${i}:100" aria-label="زيادة نقاط ${esc(t.name)}">+</button>
+      <span class="sj-pts">${t.score}</span>
+      <button data-adj="${i}:-100" aria-label="نقص نقاط ${esc(t.name)}">−</button>
+    </div>
+    <div class="sj-lives"><span class="sj-lives-label">وسائل المساعدة</span>
+      <span class="sj-life-icons">${lifeIcons(t)}</span></div>
+  </aside>`;
+}
 function renderBoard(){
   if(!game){nav("home");return;}
   const pitTeam=game.teams[game.turn];
   const canPit=pitTeam.lifelines.includes("pit")&&!pitTeam.usedLifelines.includes("pit");
-  app.innerHTML=`<div class="row spread"><h1 class="section-title" style="margin:0">لوحة الأسئلة</h1>
-    <div class="row"><button id="swapTurn">🔀 تبديل الدور</button>
-    ${canPit?`<button id="pitBtn" class="${game.pitArmed?"btn-primary":""}">🕳️ الحفرة ${game.pitArmed?"مفعّلة":""}</button>`:""}
-    <button id="endGame">🏁 إنهاء اللعبة</button></div></div>
-    <p class="muted">دور <strong>${esc(pitTeam.name)}</strong> — اختر فئة وقيمة. الحفرة تُفعّل من اللوحة قبل فتح السؤال.</p>
-    <div class="board">${game.cats.map(catId=>{const c=catById(catId);return`
-      <section class="board-cat"><div class="head">${c.image?`<img src="${esc(c.image)}" alt="">`:""}
-      <h3>${esc(c.icon||"")} ${esc(c.name)}</h3></div>
-      <div class="cells">${game.board[catId].map((cell,i)=>`
-        <button class="cell ${cell.used?"used":""}" data-cell="${catId}:${i}" ${cell.used?"disabled":""}>${cell.points}</button>`).join("")}
-      </div></section>`;}).join("")}</div>${scorebar()}`;
+  app.innerHTML=`<div class="sj-wrap">
+    ${sjSidePanel(game.teams[0],0)}
+    <div class="sj-main">
+      <div class="sj-toolbar">
+        <span class="sj-logo"><img src="logo.png" alt="">حبوة</span>
+        <span class="sj-turn-badge">دور فريق : ${esc(pitTeam.name)}
+          <button id="swapTurn" title="تبديل الدور" aria-label="تبديل الدور">🔀</button></span>
+        <span class="sj-controls">
+          ${canPit?`<button id="pitBtn" class="${game.pitArmed?"armed":""}">🕳️ الحفرة${game.pitArmed?" مفعّلة":""}</button>`:""}
+          <button id="endGame">إنهاء اللعبة ⏻</button>
+          <button id="exitBoard">الخروج ⎋</button>
+        </span>
+      </div>
+      <div class="sj-board">${game.cats.map(catId=>{const c=catById(catId);
+        const cells=game.board[catId];
+        const top=[0,2,4],bottom=[1,3,5];
+        return `<section class="sj-col">
+          ${top.map(i=>sjCell(catId,cells[i],i)).join("")}
+          <div class="sj-cat">${c.image?`<img src="${esc(c.image)}" alt="">`:`<span class="sj-cat-icon">${esc(c.icon||"❓")}</span>`}
+            <span class="sj-cat-name">${esc(c.name)}</span></div>
+          ${bottom.map(i=>sjCell(catId,cells[i],i)).join("")}
+        </section>`;}).join("")}</div>
+    </div>
+    ${sjSidePanel(game.teams[1],1)}
+  </div>`;
   bindScorebar();
   $$("[data-cell]").forEach(b=>b.onclick=()=>{const[catId,i]=b.dataset.cell.split(":");
     current={catId,index:+i,...game.board[catId][+i]};nav("question");});
   $("#swapTurn").onclick=()=>{game.turn=1-game.turn;game.pitArmed=false;persistGame();renderBoard();};
   const pit=$("#pitBtn");if(pit)pit.onclick=()=>{game.pitArmed=!game.pitArmed;persistGame();renderBoard();};
-  $("#endGame").onclick=()=>finishGame();
+  $("#endGame").onclick=()=>{if(confirm("إنهاء اللعبة وعرض الفائز؟"))finishGame();};
+  $("#exitBoard").onclick=()=>nav("home");
 }
 function stopTimer(){if(timer.id)clearInterval(timer.id);timer={sec:0,id:null,running:false};}
 function fmt(s){return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");}
@@ -274,6 +317,12 @@ function renderQuestion(){
   if(!game||!current){nav("board");return;}
   const q=S.questions.find(x=>x.id===current.qid);if(!q){toast("السؤال محذوف");nav("board");return;}
   const c=catById(current.catId),opp=game.teams[1-game.turn];
+  const wala=isWalaQuestion(q,c);
+  // ولا كلمة: لا صورة ولا اسم ولا نص سؤال على الشاشة — الباركود والتعليمات فقط
+  const questionBody=wala
+    ?`<img class="qr qr-inline" src="${qrImageURL(q,360)}" alt="QR code — امسح بالجوال">
+      ${WALA_INSTRUCTIONS}`
+    :`${qMedia(q,"q")}<p class="qtext">${esc(q.text)}</p>`;
   app.innerHTML=`<div class="row spread"><button id="backBoard">↩️ العودة للوحة</button>
     <span class="muted">${esc(c.icon||"")} ${esc(c.name)}</span>
     <button id="reportBtn">🚩 إبلاغ عن خطأ</button></div>
@@ -282,9 +331,8 @@ function renderQuestion(){
     <div class="timer" id="timer">00:00</div>
     <div class="row" style="justify-content:center">
       <button id="timerToggle">⏸️ إيقاف</button><button id="timerReset">↺ تصفير</button>
-      <button id="qrBtn" class="btn-teal">📱 QR ولا كلمة</button></div>
-    ${qMedia(q,"q")}<p class="qtext">${esc(q.text)}</p>
-    ${q.name?`<p class="muted">الاسم يظهر في صفحة QR عند المسح</p>`:""}
+      ${wala?"":`<button id="qrBtn" class="btn-teal">📱 QR ولا كلمة</button>`}</div>
+    ${questionBody}
     <button class="btn-primary" id="showAnswer">👀 الإجابة</button></section>
   <section class="card" style="margin-top:1rem"><strong>وسائل مساعدة ${esc(opp.name)} (المنافس):</strong>
     <span class="life-icons">${lifeIcons(opp)}</span>
@@ -299,7 +347,7 @@ function renderQuestion(){
   $("#timerReset").onclick=()=>{timer.sec=0;$("#timer").textContent="00:00";};
   $("#backBoard").onclick=()=>nav("board"); // لا تستهلك الخلية ولا يتغير الدور
   $("#reportBtn").onclick=()=>toast("تم تسجيل البلاغ — عدّل السؤال من لوحة التحكم");
-  $("#qrBtn").onclick=()=>showQR(q);
+  const qrBtn=$("#qrBtn");if(qrBtn)qrBtn.onclick=()=>showQR(q);
   $("#showAnswer").onclick=()=>nav("answer");
   $$("[data-use-life]").forEach(b=>b.onclick=()=>{opp.usedLifelines.push(b.dataset.useLife);
     persistGame();toast("تم تفعيل وسيلة المساعدة");renderQuestion();});
@@ -307,9 +355,13 @@ function renderQuestion(){
 function renderAnswer(){
   if(!game||!current){nav("board");return;}
   const q=S.questions.find(x=>x.id===current.qid);
+  // شاشة الإجابة هي مكان ظهور الصورة والاسم؛ في ولا كلمة الصورة السرية
+  // قد تكون محفوظة كصورة سؤال، فنعرضها هنا إن لم توجد صورة إجابة
+  const wala=isWalaQuestion(q,catById(current.catId));
+  const answerMedia=qMedia(q,"a")||(wala?qMedia(q,"q"):"");
   app.innerHTML=`<section class="card question-card">
     <span class="points-badge">${current.points} نقطة</span>
-    ${qMedia(q,"a")}<p class="qtext">${esc(q.answer)}</p>
+    ${answerMedia}<p class="qtext">${esc(q.answer)}</p>
     ${q.name?`<p class="name" style="font-size:1.6rem;font-weight:900">${esc(q.name)}</p>`:""}
     <div class="row" style="justify-content:center"><button id="backQ">↩️ عودة للسؤال</button>
     <button class="btn-primary" id="whoBtn">🏆 أي فريق؟</button></div></section>`;
