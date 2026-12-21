@@ -5,16 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>حبوة | لعبة مسابقات</title>
 <meta name="description" content="حبوة — لعبة مسابقات عربية لفريقين، 6 فئات و36 سؤالاً، لوحة تحكم وQR ووضع تلفزيون.">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="topbar">
-  <button class="brand" data-nav="home" aria-label="حبوة الرئيسية"><span class="brand-mark">ح</span><span>حبوة<small>HABWAH</small></span></button>
+  <button class="brand" data-nav="home" aria-label="حبوة الرئيسية"><img class="brand-logo" src="logo.png" alt=""><span>حبوة<small>HABWAH</small></span></button>
   <nav>
     <button data-nav="home">العب</button>
     <button data-nav="history">ألعابي</button>
     <button data-nav="admin">لوحة التحكم</button>
     <button id="tvBtn">وضع التلفزيون</button>
+    <button id="profileBtn">الملف الشخصي</button>
+    <button id="themeBtn" title="المظهر">🌙</button>
   </nav>
   <span class="cloud-badge" id="cloudBadge" title="طبقة البيانات">☁️ Firebase</span>
   <span id="authStatus" class="muted" style="font-size:.85rem"></span>
