@@ -9,12 +9,12 @@
 window.HABWAH_CLOUD={
   provider:"firebase", // "local" | "firebase" | "supabase" | "vercel"
   firebase:{
-    apiKey:"AIzaSyDkLhJ1D8nH2K5sQ3wX9vB6cR7tY4mN8pL",
+    apiKey:"AIzaSyD2QCD3fwX7245F-A8elK4O0F5ls61R5E0",
     authDomain:"gen-lang-client-0073808069.firebaseapp.com",
     projectId:"gen-lang-client-0073808069",
     storageBucket:"gen-lang-client-0073808069.firebasestorage.app",
     messagingSenderId:"717758533375",
-    appId:"1:717758533375:web:3c7e9a1b5d2f8046a9c1e7",
+    appId:"1:717758533375:web:151f99e0c7ea85819b46ca",
     databaseId:"ai-studio-android-4ca32e2b-bca0-4f89-9b4e-220b357a853a"
   },
   supabase:{url:"",anonKey:""},
