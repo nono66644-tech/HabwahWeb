@@ -14,6 +14,86 @@ let timer={sec:0,id:null,running:false};
 let adminTab="questions", adminCat="all", adminSearch="";
 let qState=null; // ephemeral special-mechanic state for current cell
 // Lovable merge: theme, activation codes/balance, played tracking
+// ── Migration: placeholders & wrong seed images ─────────────────
+// Old demo-AI placeholders («سؤال X رقم N — عدّله هنا») in existing
+// cloud/local state are replaced with real bank questions (same
+// category + points, by occurrence), preserving id and user media.
+// Edited (non-placeholder) questions are never touched. Category
+// images that are exact old picsum seed URLs become designed art.
+const PLACEHOLDER_RE=/^\s*سؤال\s+.+?\s+رقم\s*(\d+)\s*[—–-]\s*عدّله هنا\s*$/;
+const OLD_SEED_IMG_RE=/^https:\/\/picsum\.photos\/seed\/habwah-[^/]+\/640\/400$/;
+let _migrating=false,_migrationSaveQueued=false;
+function bankForCategory(cat){
+  const bank=window.HABWAH_QUESTION_BANK||{};
+  if(cat&&bank[cat.id])return bank[cat.id];
+  const seedCat=(window.HABWAH_SEED.categories||[]).find(c=>cat&&c.name===cat.name);
+  if(seedCat&&bank[seedCat.id])return bank[seedCat.id];
+  return bank.generic||[];
+}
+function migrateState(){
+  if(!S||_migrating)return false;
+  _migrating=true;let changed=false;
+  try{
+    const seedQ={};(window.HABWAH_SEED.questions||[]).forEach(q=>seedQ[q.id]=q);
+    S.categories.forEach(c=>{if(c.image&&OLD_SEED_IMG_RE.test(c.image)){c.image="";changed=true;}});
+    const seen={};
+    S.questions.forEach(q=>{
+      if(q.qImage&&OLD_SEED_IMG_RE.test(q.qImage)){
+        q.qImage=(seedQ[q.id]&&seedQ[q.id].qImage)||"";changed=true;}
+      if(q.aImage&&OLD_SEED_IMG_RE.test(q.aImage)){q.aImage="";changed=true;}
+      if(!PLACEHOLDER_RE.test(String(q.text||"")))return;
+      const cat=catById(q.categoryId);
+      const bank=bankForCategory(cat);
+      const samePoints=bank.filter(b=>b.points===q.points);
+      const pool=samePoints.length?samePoints:bank;
+      if(!pool.length)return;
+      const key=q.categoryId+":"+q.points;
+      const occ=seen[key]||0;seen[key]=occ+1;
+      const b=pool[occ%pool.length];
+      q.text=b.text;q.answer=b.answer;
+      if(b.name!==undefined)q.name=b.name;
+      if(b.items!==undefined)q.items=[...b.items];
+      if(b.letter!==undefined)q.letter=b.letter;
+      if(b.kind!==undefined)q.kind=b.kind;
+      if(b.missing!==undefined)q.missing=b.missing;
+      if(cat&&(cat.id==="wala"||catType(cat)==="wala"||catType(cat)==="blur")
+         &&(!q.qImage||OLD_SEED_IMG_RE.test(q.qImage))&&window.HABWAH_SECRET_IMG)
+        q.qImage=window.HABWAH_SECRET_IMG(b.emoji||"❓",b.name||b.answer);
+      changed=true;
+    });
+  }finally{_migrating=false;}
+  if(changed&&!_migrationSaveQueued){_migrationSaveQueued=true;
+    setTimeout(()=>{_migrationSaveQueued=false;save();},0);}
+  return changed;
+}
+// Designed category art: rich gradient + big icon (never a wrong photo)
+const CAT_ART={football:["#0a7a3d","#063f3a"],wala:["#7c3aed","#2b1d6e"],
+ general:["#f59e0b","#b45309"],history:["#92400e","#451a03"],geo:["#0284c7","#0c4a6e"],
+ screen:["#be123c","#500724"],science:["#0d9488","#134e4a"],food:["#ea580c","#7c2d12"],
+ letters:["#2563eb","#172554"],blur:["#64748b","#1e293b"],order:["#db2777","#500724"],
+ nodots:["#65a30d","#365314"],wordtypes:["#0891b2","#164e63"],lista:["#d97706","#451a03"]};
+function catArt(c,cls,light){
+  if(c&&c.image)return `<img class="${cls||""}" src="${esc(c.image)}" alt="">`;
+  if(light)return `<span class="cat-art cat-art-light ${cls||""}" aria-hidden="true"><i>${esc(c?c.icon||"❓":"❓")}</i></span>`;
+  const pal=(c&&CAT_ART[c.id])||["#4b2bb3","#24165c"];
+  return `<span class="cat-art ${cls||""}" style="background:radial-gradient(circle at 78% 18%,#ffffff3d,transparent 42%),linear-gradient(145deg,${pal[0]},${pal[1]})" aria-hidden="true"><i>${esc(c?c.icon||"❓":"❓")}</i></span>`;
+}
+// Fullscreen toggle (game + setup)
+function fsBtn(){return `<button type="button" class="fs-btn" data-fs aria-label="ملء الشاشة">⛶ ملء الشاشة</button>`;}
+async function toggleFullscreen(){
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  }catch(e){toast("المتصفح منع ملء الشاشة — جرّب تدوير الجوال أو زر المتصفح");}
+  syncFsButtons();
+}
+function syncFsButtons(){
+  const on=!!document.fullscreenElement;
+  $$("[data-fs]").forEach(b=>b.textContent=on?"⛶ خروج من ملء الشاشة":"⛶ ملء الشاشة");
+}
+document.addEventListener("fullscreenchange",syncFsButtons);
+document.addEventListener("click",e=>{
+  if(e.target.closest("[data-fs]"))toggleFullscreen();});
 function ensureState(){S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];
   // One-time merge of special categories into existing cloud/local state
   const seed=window.HABWAH_SEED;
@@ -23,7 +103,8 @@ function ensureState(){S.activation=S.activation||{enabled:false,codes:[]};S.pla
       seed.questions.filter(q=>q.categoryId===sc.id).forEach(q=>{
         if(!S.questions.some(x=>x.id===q.id))S.questions.push({...q});});}});
     S.specialV1=true;}
-  S.categories.forEach(c=>{c.type=c.type||"standard";c.group=c.group||"عامة";});}
+  S.categories.forEach(c=>{c.type=c.type||"standard";c.group=c.group||"عامة";});
+  migrateState();}
 const SPECIAL_LABELS={wala:"ولا كلمة 🤫",letters:"حروف 🔤",blur:"وضح شوي 🌫️",order:"ترتيب 🔢",
   nodots:"بدون نقاط ✒️",wordtypes:"جماد نبات إنسان 🧩",lista:"اللستة 📋"};
 function catType(c){return (c&&c.type)||"standard";}
@@ -168,6 +249,7 @@ function renderReveal(params){
 
 // ── Navigation ───────────────────────────────────────────────────
 function nav(v){view=v;stopTimer();
+  document.body.classList.toggle("game-mode",["board","question","answer","winner"].includes(v));
   ({home:renderHome,setup:renderSetup,board:renderBoard,question:renderQuestion,
     answer:renderAnswer,winner:renderWinner,admin:renderAdmin,history:renderHistory}[v]||renderHome)();
   window.scrollTo(0,0);}
@@ -251,7 +333,7 @@ function renderHome(){
     <div class="sj-slider">
       <button class="sj-arrow" id="explainPrev" aria-label="الفئة السابقة">›</button>
       <figure class="sj-explain-card">
-        ${cat&&cat.image?`<img src="${esc(cat.image)}" alt="">`:`<span class="sj-explain-icon">${esc(cat?cat.icon||"❓":"❓")}</span>`}
+        ${catArt(cat,"sj-explain-art")}
         <figcaption>${esc(item.name)}</figcaption>
       </figure>
       <button class="sj-arrow" id="explainNext" aria-label="الفئة التالية">‹</button>
@@ -334,7 +416,7 @@ function renderHome(){
   $("#explainNext").onclick=()=>{homeCatIdx=(homeCatIdx+1)%HOME_EXPLAIN.length;renderHome();
     document.querySelector(".sj-explain").scrollIntoView();};
   $("#explainStart").onclick=()=>{
-    openModal(`${cat&&cat.image?`<img class="media" src="${esc(cat.image)}" alt="">`:""}
+    openModal(`${catArt(cat,"media cat-art-modal")}
       <h2>${esc(item.name)}</h2><p class="muted" style="font-size:1.1rem;line-height:1.8">${esc(item.desc)}</p>
       <div class="row" style="justify-content:center">
       <button class="btn-primary" id="explainCreate">العب بهذه الفئة</button>
@@ -357,7 +439,7 @@ function setupCatCard(c){
   const pickLabel=sel?(pickIdx<3?"الفريق الأول":"الفريق الثاني"):"";
   return `<button class="setup-cat ${sel?"selected":""}" data-cat="${c.id}" data-name="${esc(c.name)}"
       aria-pressed="${sel}">
-    <span class="setup-cat-img">${c.image?`<img src="${esc(c.image)}" alt="">`:`<span class="setup-cat-icon">${esc(c.icon||"❓")}</span>`}
+    <span class="setup-cat-img">${catArt(c,"setup-cat-art")}
       ${sel?`<span class="setup-check">✓</span><span class="setup-pick-team ${pickIdx<3?"t1":"t2"}">${pickLabel}</span>`:""}
       ${special?`<span class="setup-type-badge">${esc(SPECIAL_LABELS[catType(c)]||"خاصة")}</span>`:""}</span>
     <span class="setup-cat-strip">${esc(c.icon||"")} ${esc(c.name)}</span>
@@ -367,16 +449,20 @@ function setupCatCard(c){
 function renderSetup(){
   if(!setup)startSetup();
   setup.filter=setup.filter||"الكل";setup.search=setup.search||"";
-  const groups=["الكل",...new Set(S.categories.map(c=>c.group||"عامة")),"خاصة"];
+  const groups=[...new Set(["الكل",...S.categories.map(c=>c.group||"عامة"),"خاصة"])];
   const visible=S.categories.filter(c=>{
     const f=setup.filter;
     const okF=f==="الكل"||(f==="خاصة"?catType(c)!=="standard":(c.group||"عامة")===f);
     return okF&&c.name.includes(setup.search);});
   const byGroup={};
   visible.forEach(c=>{(byGroup[c.group||"عامة"]=byGroup[c.group||"عامة"]||[]).push(c);});
-  app.innerHTML=`<h1 class="section-title">إنشاء لعبة</h1>
-  <h2>1) اختر فئاتكم — كل فريق ٣ فئات <span class="muted">(${setup.cats.length}/6)</span></h2>
-  <p class="muted">أول ٣ فئات تختارها للفريق الأول، والثلاث اللي بعدها للفريق الثاني.</p>
+  app.innerHTML=`<div class="setup-page">
+  <div class="setup-head">
+    <h1>إنشاء لعبة</h1>
+    <h2>اختر فئاتكم — كل فريق ٣ فئات <span class="setup-count">${setup.cats.length}/6</span></h2>
+    <span class="muted setup-head-hint">أول ٣ للفريق الأول، والثلاث اللي بعدها للفريق الثاني</span>
+    ${fsBtn()}
+  </div>
   <div class="setup-tools">
     <div class="setup-filters" role="tablist">${groups.map(g=>
       `<button data-filter="${esc(g)}" class="${setup.filter===g?"active":""}">${esc(g)}</button>`).join("")}</div>
@@ -387,7 +473,12 @@ function renderSetup(){
     <h3 class="setup-group-title">${esc(g)}</h3>
     <div class="setup-cats">${list.map(setupCatCard).join("")}</div>`).join("")
     ||'<p class="muted">لا فئات مطابقة للبحث/التصفية</p>'}
-  <h2 class="section-title">2) حدّد معلومات الفرق</h2>
+  <div class="setup-pinbar">
+    <strong>الفئات المختارة: ${setup.cats.length}/6</strong>
+    <span class="setup-pin-names">${setup.cats.map(id=>esc(catById(id)?catById(id).name:"")).join(" · ")||"لم تختر بعد"}</span>
+    <button class="btn-primary" id="setupNext" ${setup.cats.length===6?"":"disabled"}>التالي: معلومات الفرق ←</button>
+  </div>
+  <h2 class="section-title" id="teamsStep">2) حدّد معلومات الفرق</h2>
   <label class="game-name-field">اسم اللعبة<input id="gameName" value="${esc(setup.gameName||"")}" placeholder="مثال: تحدي الجمعة"></label>
   <div class="grid two" style="margin-top:1rem">${setup.teams.map((t,i)=>`
     <section class="card ${i===0?"team-a":"team-b"}"><h3>${i===0?"🟢 الفريق الأول":"🔴 الفريق الثاني"}</h3>
@@ -400,7 +491,10 @@ function renderSetup(){
     <button class="card lifeline ${setup.lifelines.includes(l.id)?"selected":""}" data-life="${l.id}">
     <span class="icon sj-life-icon" style="background:${l.color}">${l.icon}</span><strong>${l.name}</strong>
     <p class="muted">${l.desc}</p><span class="sj-life-when">${l.when}</span></button>`).join("")}</div>
-  <div class="cta"><button class="btn-primary sj-start-wide" id="startBtn">ابدأ اللعب</button></div>`;
+  <div class="cta"><button class="btn-primary sj-start-wide" id="startBtn">ابدأ اللعب</button></div></div>`;
+  const nextBtn=$("#setupNext");
+  if(nextBtn)nextBtn.onclick=()=>{syncTeams();
+    const t=$("#teamsStep");if(t)t.scrollIntoView({behavior:"smooth",block:"start"});};
   function syncTeams(){$$("[data-team]").forEach(inp=>setup.teams[+inp.dataset.team][inp.dataset.field]=inp.value);
     const gn=$("#gameName");if(gn)setup.gameName=gn.value;}
   $$("[data-cat]").forEach(b=>b.onclick=()=>{const id=b.dataset.cat;syncTeams();
@@ -475,60 +569,85 @@ function persistGame(){S.currentGame=game;save();}
 function sjCell(catId,cell,i){
   return `<button class="sj-cell ${cell.used?"used":""}" data-cell="${catId}:${i}" ${cell.used?"disabled":""} aria-label="${cell.points} نقطة">${cell.points}</button>`;
 }
-function sjSidePanel(t,i){
+// Board lifeline circles (Seen Jeem style): gray outline icons,
+// used = faded, الحفرة armed = orange ring; الحفرة tappable on board
+function boardLifeIcons(t,i){
+  return t.lifelines.map(id=>{
+    const l=lifeById(id),used=t.usedLifelines.includes(id);
+    const armed=id==="pit"&&game.pitArmed&&game.turn===i&&!used;
+    const tappable=id==="pit"&&game.turn===i&&!used;
+    return `<button type="button" class="sj2-life ${used?"off":""} ${armed?"armed":""}"
+      ${tappable?`data-pit-toggle="1" aria-pressed="${!!game.pitArmed}"`:`aria-disabled="true" tabindex="-1"`}
+      title="${esc(l.name)}${used?" (مستخدمة)":armed?" (مفعّلة: صح = تكسب وتنخصم من خصمك)":""}"
+      aria-label="${esc(l.name)}${used?" مستخدمة":""}">${l.icon}</button>`;}).join("");
+}
+function sjTeamArea(t,i){
   const isTurn=game.turn===i;
-  return `<aside class="sj-side ${i===0?"sj-blue":"sj-red"} ${isTurn?"turn":""}" aria-label="${esc(t.name)}">
-    <div class="sj-team-name">${esc(t.name)}</div>
-    <div class="sj-scorebox">
-      <button data-adj="${i}:100" aria-label="زيادة نقاط ${esc(t.name)}">+</button>
-      <span class="sj-pts">${t.score}</span>
-      <button data-adj="${i}:-100" aria-label="نقص نقاط ${esc(t.name)}">−</button>
+  return `<div class="sj2-team ${i===0?"a":"b"} ${isTurn?"turn":""}" aria-label="${esc(t.name)}">
+    <div class="sj2-team-row">
+      <span class="sj2-team-pill">${esc(t.name)}</span>
+      <span class="sj2-lives-label">وسائل المساعدة</span>
     </div>
-    <div class="sj-lives"><span class="sj-lives-label">وسائل المساعدة</span>
-      <span class="sj-life-icons">${lifeIcons(t)}</span></div>
-  </aside>`;
+    <div class="sj2-team-row">
+      <span class="sj2-score-pill">
+        <button data-adj="${i}:-100" aria-label="نقص نقاط ${esc(t.name)}">−</button>
+        <span class="sj2-pts">${t.score}</span>
+        <button data-adj="${i}:100" aria-label="زيادة نقاط ${esc(t.name)}">+</button>
+      </span>
+      <span class="sj2-life-icons">${boardLifeIcons(t,i)}</span>
+    </div>
+  </div>`;
+}
+function gameTopControls(opts){
+  opts=opts||{};
+  return `<nav class="sj2-controls" aria-label="تحكم اللعبة">
+    ${fsBtn()}
+    <button type="button" id="endGame"><span class="sj2-ico">➜</span> انتهاء اللعبة</button>
+    <button type="button" id="backBoardTop" ${opts.onBoard?"disabled":""}><span class="sj2-ico">▦</span> الرجوع للوحة</button>
+    <button type="button" id="exitBoard"><span class="sj2-ico">⎋</span> الخروج</button>
+  </nav>`;
+}
+function bindGameTopControls(onBack){
+  const end=$("#endGame");if(end)end.onclick=()=>{
+    if(confirm("إنهاء اللعبة وعرض الفائز؟")){stopTimer();finishGame();}};
+  const back=$("#backBoardTop");if(back&&onBack)back.onclick=onBack;
+  const exit=$("#exitBoard");if(exit)exit.onclick=()=>{stopTimer();nav("home");};
 }
 function renderBoard(){
   if(!game){nav("home");return;}
-  const pitTeam=game.teams[game.turn];
-  const canPit=pitTeam.lifelines.includes("pit")&&!pitTeam.usedLifelines.includes("pit");
-  app.innerHTML=`<div class="sj-wrap">
-    ${sjSidePanel(game.teams[0],0)}
-    <div class="sj-main">
-      <div class="sj-toolbar">
-        <span class="sj-logo"><img src="assets/logo-white.png" alt="حبوة"></span>
-        <span class="sj-turn-badge">${game.name?esc(game.name)+" · ":""}دور فريق : ${esc(pitTeam.name)}
-          <button id="swapTurn" title="تبديل الدور" aria-label="تبديل الدور">🔀</button></span>
-        <span class="sj-controls">
-          ${canPit?`<button id="pitBtn" class="${game.pitArmed?"armed":""}">🕳️ الحفرة${game.pitArmed?" مفعّلة: صح = تكسب وتنخصم من خصمك":""}</button>`:""}
-          <button id="endGame">إنهاء اللعبة ⏻</button>
-          <button id="exitBoard">الخروج ⎋</button>
-        </span>
+  const turnTeam=game.teams[game.turn];
+  app.innerHTML=`<div class="sj-wrap sj2">
+    <header class="sj2-top">
+      <div class="sj2-top-start">
+        <img class="sj2-logo" src="assets/logo-orange.png" alt="حبوة">
+        <button type="button" class="sj2-turn-pill" id="swapTurn" title="تبديل الدور">
+          <span class="sj2-shuffle" aria-hidden="true">🔀</span> دور فريق : ${esc(turnTeam.name)}</button>
       </div>
-      <div class="sj-board">${game.cats.map(catId=>{const c=catById(catId);
-        const cells=game.board[catId];
-        // وحدة الفئة: صورة عمودية في المنتصف وكبسولات نقاط يميناً ويساراً
-        const right=[0,2,4],left=[1,3,5];
-        return `<section class="sj-unit" aria-label="${esc(c.name)}">
-          <div class="sj-unit-cells">${right.map(i=>sjCell(catId,cells[i],i)).join("")}</div>
-          <div class="sj-cat">${c.image?`<img src="${esc(c.image)}" alt="">`:`<span class="sj-cat-icon">${esc(c.icon||"❓")}</span>`}
-            <span class="sj-cat-name">${esc(c.name)}</span></div>
-          <div class="sj-unit-cells">${left.map(i=>sjCell(catId,cells[i],i)).join("")}</div>
-        </section>`;}).join("")}</div>
-      <div class="sj-bottom-scores">${game.teams.map((t,i)=>`
-        <div class="sj-bottom-score ${game.turn===i?"turn":""}">
-          <strong>${esc(t.name)}</strong><span>${t.score}</span>
-          <span class="sj-bottom-lives">${lifeIcons(t)}</span></div>`).join("")}</div>
-    </div>
-    ${sjSidePanel(game.teams[1],1)}
+      <div class="sj2-game-name">${esc(game.name||"حبوة")}</div>
+      ${gameTopControls({onBoard:true})}
+    </header>
+    <div class="sj-board">${game.cats.map(catId=>{const c=catById(catId);
+      const cells=game.board[catId];
+      // وحدة الفئة: بطاقة عمودية فاتحة في المنتصف وكبسولات نقاط يميناً ويساراً
+      const right=[0,2,4],left=[1,3,5],special=catType(c)!=="standard";
+      return `<section class="sj-unit" aria-label="${esc(c.name)}">
+        <div class="sj-unit-cells">${right.map(i=>sjCell(catId,cells[i],i)).join("")}</div>
+        <div class="sj-cat">${catArt(c,"sj-cat-art",true)}
+          ${special?`<span class="sj-cat-badge" title="${esc(SPECIAL_LABELS[catType(c)]||"فئة خاصة")}">✦</span>`:""}
+          <span class="sj-cat-name">${esc(c.name)}</span></div>
+        <div class="sj-unit-cells">${left.map(i=>sjCell(catId,cells[i],i)).join("")}</div>
+      </section>`;}).join("")}</div>
+    <footer class="sj2-teams">${sjTeamArea(game.teams[0],0)}${sjTeamArea(game.teams[1],1)}</footer>
   </div>`;
   bindScorebar();
   $$("[data-cell]").forEach(b=>b.onclick=()=>{const[catId,i]=b.dataset.cell.split(":");
     current={catId,index:+i,...game.board[catId][+i]};nav("question");});
   $("#swapTurn").onclick=()=>{game.turn=1-game.turn;game.pitArmed=false;persistGame();renderBoard();};
-  const pit=$("#pitBtn");if(pit)pit.onclick=()=>{game.pitArmed=!game.pitArmed;persistGame();renderBoard();};
-  $("#endGame").onclick=()=>{if(confirm("إنهاء اللعبة وعرض الفائز؟"))finishGame();};
-  $("#exitBoard").onclick=()=>nav("home");
+  $$("[data-pit-toggle]").forEach(b=>b.onclick=()=>{
+    game.pitArmed=!game.pitArmed;persistGame();
+    toast(game.pitArmed?"🕳️ الحفرة مفعّلة: صح = تكسب وتنخصم من خصمك":"🕳️ أُلغيت الحفرة");
+    renderBoard();});
+  bindGameTopControls(null);
 }
 function stopTimer(){if(timer.id)clearInterval(timer.id);timer={sec:0,id:null,running:false};}
 function fmt(s){return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");}
@@ -577,7 +696,7 @@ function specialBody(q,c){
       <div class="wala-card"><h2>🤫 ولا كلمة</h2>${WALA_INSTRUCTIONS}
       <img class="qr qr-inline qr-big" src="${qrImageURL(q,420)}" alt="QR code — امسح بالجوال">
       <p class="muted">شخص واحد فقط يمسح الباركود ويرى الصورة والاسم سراً، ثم يمثّل دون كلام.</p>
-      <button class="btn-ready" id="walaReady">✅ جاهز</button></div>`;
+      <div class="row" style="justify-content:center"><button class="btn-ready" id="walaReady">✅ جاهز</button><button class="btn-teal" id="qrBtn">📱 QR ولا كلمة</button></div></div>`;
     return `<div class="wala-card"><h2>🤫 ولا كلمة — مثّلوا الآن!</h2>
       ${ringHTML(qState.remaining,90,"عدّاد ولا كلمة")}
       <p class="muted">الممثّل لا ينطق ولا كلمة… والبقية يخمّنون.</p>
@@ -666,9 +785,12 @@ function renderQuestion(){
   initQState(q,c);
   const t=qState.type,wala=t==="wala";
   const showValue=t==="blur"?qState.value:current.points;
-  app.innerHTML=`<div class="row spread"><button id="backBoard">↩️ العودة للوحة</button>
-    <span class="muted">${esc(c.icon||"")} ${esc(c.name)}${SPECIAL_LABELS[t]?" · "+SPECIAL_LABELS[t]:""}</span>
-    <button id="reportBtn">🚩 إبلاغ عن خطأ</button></div>
+  app.innerHTML=`<div class="question-page"><div class="row spread q-topbar">
+    <span class="sj2-top-start"><img class="sj2-logo" src="assets/logo-orange.png" alt="حبوة">
+    <span class="sj2-turn-pill sj2-turn-static"><span class="sj2-shuffle" aria-hidden="true">🔀</span> دور فريق : ${esc(cur.name)}</span></span>
+    <span class="muted q-cat-label">${esc(c.icon||"")} ${esc(c.name)}${SPECIAL_LABELS[t]?" · "+SPECIAL_LABELS[t]:""}</span>
+    ${gameTopControls()}
+    <button id="reportBtn" title="إبلاغ عن خطأ في السؤال">🚩</button></div>
   <section class="card question-card" style="margin-top:1rem">
     <span class="points-badge">${showValue} نقطة${game.pitArmed?" · 🕳️ الحفرة مفعّلة":""}</span>
     ${wala||t==="lista"?"":`<div class="timer" id="timer">${fmt(timer.id?timer.sec:answerSeconds())}</div>
@@ -678,7 +800,7 @@ function renderQuestion(){
       <button id="stealBtn" class="btn-teal">⚡ سرقة الإجابة (١٠ ثواني)</button>
       <label class="timer-setting">وقت الإجابة
         <select id="answerSec">${[30,60,90].map(v=>`<option value="${v}" ${v===answerSeconds()?"selected":""}>${v} ثانية</option>`).join("")}</select></label>
-      <button id="qrBtn" class="btn-teal">📱 QR ولا كلمة</button></div>`}
+</div>`}
     ${specialBody(q,c)}
     <div style="margin-top:1rem"><button class="btn-primary" id="showAnswer">👀 الإجابة</button></div></section>
   <section class="card" style="margin-top:1rem"><strong>وسائل مساعدة ${esc(cur.name)}:</strong>
@@ -687,7 +809,7 @@ function renderQuestion(){
       const l=lifeById(id),used=cur.usedLifelines.includes(id)||cur.usedLifelines.includes(LIFE_ALIAS[id]||"");
       return`<button data-use-life="${id}" ${used?"disabled":""} title="${esc(l.desc)}">${l.icon} ${l.name}</button>`;}).join("")}</div>
     ${qState.trapBy!==undefined&&qState.trapBy!==null?`<p class="muted">🪤 الفخ مفعّل: السؤال عند ${esc(opp.name)} — إذا ما جاوب صح يخسر ${showValue} نقطة</p>`:""}
-    </section>
+    </section></div>
   ${scorebar()}`;
   bindScorebar();
   if(!wala&&t!=="lista"){
@@ -698,12 +820,12 @@ function renderQuestion(){
       toast("⚡ ١٠ ثواني لسرقة الإجابة: "+opp.name);};
     $("#answerSec").onchange=e=>{try{localStorage.setItem("habwa-answer-sec",e.target.value);}catch(err){}
       startAnswerTimer(answerSeconds(),"answer");renderQuestion();};
-    $("#qrBtn").onclick=()=>showQR(q);
   }
-  $("#backBoard").onclick=()=>{qState=null;nav("board");}; // لا تستهلك الخلية ولا يتغير الدور
+  bindGameTopControls(()=>{qState=null;stopTimer();nav("board");}); // لا تستهلك الخلية ولا يتغير الدور
   $("#reportBtn").onclick=()=>toast("تم تسجيل البلاغ — عدّل السؤال من لوحة التحكم");
   $("#showAnswer").onclick=()=>nav("answer");
   // ولا كلمة
+  const qrB=$("#qrBtn");if(qrB)qrB.onclick=()=>showQR(q);
   const ready=$("#walaReady");if(ready)ready.onclick=()=>{
     qState.phase="playing";renderQuestion();startCountdown(90);};
   const wReset=$("#walaReset");if(wReset)wReset.onclick=()=>{renderQuestion();startCountdown(90);};
@@ -777,12 +899,15 @@ function renderAnswer(){
   const wala=isWalaQuestion(q,c);
   const answerMedia=qMedia(q,"a")||(wala?qMedia(q,"q"):"");
   const showValue=qState.type==="blur"?qState.value:current.points;
-  app.innerHTML=`<section class="card question-card">
+  app.innerHTML=`<div class="question-page answer-page"><div class="row spread q-topbar">
+    <span class="sj2-top-start"><img class="sj2-logo" src="assets/logo-orange.png" alt="حبوة"></span>
+    <span class="muted q-cat-label">الإجابة · ${esc(c.name)}</span>${gameTopControls()}</div><section class="card question-card">
     <span class="points-badge">${showValue} نقطة</span>
     ${answerSpecial(q,c)}${answerMedia}<p class="qtext">${esc(q.answer)}</p>
     ${q.name?`<p class="name" style="font-size:1.6rem;font-weight:900">${esc(q.name)}</p>`:""}
     <div class="row" style="justify-content:center"><button id="backQ">↩️ عودة للسؤال</button>
-    <button class="btn-primary" id="whoBtn">🏆 أي فريق؟</button></div></section>`;
+    <button class="btn-primary" id="whoBtn">🏆 أي فريق؟</button></div></section></div>`;
+  bindGameTopControls(()=>{qState=null;stopTimer();nav("board");});
   $("#backQ").onclick=()=>nav("question");
   $("#whoBtn").onclick=()=>{
     app.innerHTML=`<h1 class="section-title" style="text-align:center">من أجاب صح؟</h1>
@@ -832,7 +957,7 @@ function renderWinner(){
     <div class="grid two">${game.teams.map((t,i)=>`
       <article class="card ${i===0?"team-a":"team-b"}"><h2>${winner===t?"👑 ":""}${esc(t.name)}</h2>
       <p style="font-size:3rem;font-weight:900">${t.score}</p></article>`).join("")}</div>
-    <div class="cta"><button class="btn-primary" id="againBtn">🔁 العب مرة ثانية</button>
+    <div class="cta">${fsBtn()}<button class="btn-primary" id="againBtn">🔁 العب مرة ثانية</button>
     <button class="btn-ghost" data-nav="home">الخروج</button></div></section>`;
   $("#againBtn").onclick=()=>startSetup(game.cats,true);
 }
@@ -944,7 +1069,7 @@ function adminCategories(){
     ${mediaField("image","صورة الفئة","image")}</div>
     <button class="btn-primary" style="margin-top:1rem">💾 حفظ الفئة</button></form></section>
   <div class="grid cats" style="margin-top:1rem">${S.categories.map(c=>`
-    <article class="card cat-card">${c.image?`<img src="${esc(c.image)}" alt="">`:""}
+    <article class="card cat-card">${catArt(c,"cat-card-art")}
     <div class="body"><strong>${esc(c.icon||"")} ${esc(c.name)}</strong><br>
     <span class="muted">${qsOf(c.id).length} سؤال</span>
     <div class="row" style="justify-content:center;margin-top:.6rem">
@@ -1014,6 +1139,14 @@ function adminBulk(){
       toast("اكتمل الاستيراد الجماعي");
     }catch(e){toast("خطأ في الصيغة: "+e.message);}};
 }
+function demoRows(cat,count){
+  const bank=bankForCategory(cat);
+  const seed=(window.HABWAH_SEED.questions||[]).filter(q=>q.categoryId===(cat&&cat.id))
+    .map(q=>({points:q.points,text:q.text,answer:q.answer}));
+  const pool=[...bank,...seed];
+  return Array.from({length:count},(_,i)=>{const b=pool[i%pool.length];
+    return {points:b.points,text:b.text,answer:b.answer};});
+}
 function adminAI(){
   $("#adminBody").innerHTML=`<section class="card"><h3>🤖 توليد أسئلة بالذكاء الاصطناعي</h3>
   <p class="muted">${window.HabwahAI?"متصل بمزوّد AI عبر HabwahAI hook.":
@@ -1028,8 +1161,7 @@ function adminAI(){
     const cat=catById(catId);$("#aiBtn").disabled=true;$("#aiBtn").textContent="⏳ جاري التوليد…";
     try{let rows;
       if(window.HabwahAI)rows=await window.HabwahAI.generate({category:cat,count});
-      else rows=Array.from({length:count},(_,i)=>({points:[200,400,600][i%3],
-        text:`سؤال ${cat.name} رقم ${i+1} — عدّله هنا`,answer:"الإجابة هنا"}));
+      else rows=demoRows(cat,count);
       $("#aiOut").value=rows.map(r=>`${cat.name}|${r.points||200}|${r.text}|${r.answer}`).join("\n");
       toast("راجع الأسئلة ثم اضغط حفظ المعتمد");
     }catch(e){toast("فشل التوليد: "+e.message);}
@@ -1037,8 +1169,7 @@ function adminAI(){
   $("#aiAll").onclick=async()=>{const count=+$("#aiCount").value||12;let lines=[];
     for(const cat of S.categories){let rows;
       if(window.HabwahAI)rows=await window.HabwahAI.generate({category:cat,count});
-      else rows=Array.from({length:count},(_,i)=>({points:[200,400,600][i%3],
-        text:`سؤال ${cat.name} رقم ${i+1} — عدّله هنا`,answer:"الإجابة هنا"}));
+      else rows=demoRows(cat,count);
       lines.push(...rows.map(r=>`${cat.name}|${r.points||200}|${r.text}|${r.answer}`));}
     $("#aiOut").value=lines.join("\n");toast("راجع أسئلة كل الفئات ثم احفظ المعتمد");};
   $("#aiSave").onclick=async()=>{const rows=parseBulk($("#aiOut").value,$("#aiCat").value);
@@ -1127,7 +1258,7 @@ $("#authBtn").onclick=async()=>{
   btn.disabled=false;renderAuth();};
 window.addEventListener("habwah-auth",e=>{
   renderAuth(e.detail);
-  if(e.detail&&e.detail.state&&S){S=HabwahDB.state;
+  if(e.detail&&e.detail.state&&S){S=HabwahDB.state;ensureState();
     if(S.currentGame&&!S.currentGame.finished)game=S.currentGame;
     if(["home","admin","history"].includes(view))nav(view);}});
 
@@ -1149,7 +1280,7 @@ if(profileBtn)profileBtn.onclick=()=>{
   S=await HabwahDB.init();ensureState();initTheme();
   renderAuth();
   const params=new URLSearchParams(location.search);
-  if(params.get("reveal")){renderReveal(params);return;}
+  if(params.get("reveal")){document.body.classList.add("game-mode");renderReveal(params);return;}
   if(S.currentGame&&!S.currentGame.finished)game=S.currentGame;
   nav("home");
 })();
