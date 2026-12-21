@@ -40,6 +40,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:.55rem;border-bottom:1px
 .modal{position:fixed;inset:0;background:rgba(5,2,25,.78);display:grid;place-items:center;z-index:40;padding:1rem}.modal.hidden{display:none}
 .modal-card{background:var(--card);border-radius:24px;padding:1.6rem;max-width:560px;width:100%;text-align:center;box-shadow:var(--shadow);max-height:92vh;overflow:auto}
 .modal-card img.qr{width:min(300px,80vw);background:#fff;padding:12px;border-radius:18px}
+img.qr-inline{width:min(340px,78vw,52dvh);background:#fff;padding:12px;border-radius:18px;display:block;margin:.8rem auto}
 .reveal{text-align:center;padding:2rem 1rem}.reveal img{max-width:min(680px,94vw);max-height:62vh;border-radius:24px;box-shadow:var(--shadow)}
 .reveal .name{font-size:clamp(2.4rem,8vw,5rem);font-weight:900;margin:1rem}
 body.tv main{max-width:none}body.tv .topbar{display:none}body.tv .board{grid-template-columns:repeat(3,1fr)}body.tv .cell{font-size:2rem;padding:1.4rem .2rem}body.tv .qtext{font-size:4.5rem}
