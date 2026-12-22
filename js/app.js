@@ -1834,7 +1834,7 @@ function renderHistory(){
 function renderAdmin(){
   if(!isOwner()){toast("لوحة التحكم للمالك فقط");renderHome();return;}
   ensureState();
-  const tabs=[["questions","❓ الأسئلة"],["categories","🗂️ الفئات"],["bulk","📦 استيراد جماعي"],
+  const tabs=[["questions","🗂️ أقسام الفئات"],["bulk","📦 استيراد جماعي"],
               ["ai","🤖 توليد AI"],["codes","🎟️ أكواد التفعيل"],
               ["reports","🚩 بلاغات VAR"+(S.reports.length?" ("+S.reports.length+")":"")],
               ["cloud","☁️ السحابة والنسخ"]];
@@ -1883,15 +1883,130 @@ function updatePublishBar(){
 }
 function catOptions(sel){return S.categories.map(c=>
   `<option value="${c.id}" ${c.id===sel?"selected":""}>${esc(c.icon||"")} ${esc(c.name)}</option>`).join("");}
+// ── Admin: category sections (each category separate) ────────────
+// Overview = one card per category. Opening a card shows ONLY that
+// category: its image/settings, add-question form prefilled with it,
+// search + points filter inside it, and its questions as cards with
+// image/video previews, edit/delete/QR.
+let adminCatSearch="", adminPoints="all", adminEditingCat=null;
+function adminMediaBadges(q){
+  return [q.qImage&&"🖼️ صورة سؤال",q.qVideo&&"🎬 فيديو سؤال",q.qAudio&&"🔊 صوت سؤال",
+    q.aImage&&"🖼️ صورة إجابة",q.aVideo&&"🎬 فيديو إجابة",q.aAudio&&"🔊 صوت إجابة"]
+    .filter(Boolean).map(t=>`<span class="admin-badge">${t}</span>`).join(" ");
+}
+function adminThumb(q){
+  const img=q.qImage||q.aImage;
+  if(img)return `<img class="admin-q-thumb" src="${esc(safeURL(img))}" alt="" loading="lazy"
+    onerror="this.outerHTML='<span class=admin-q-thumb-ph>🖼️</span>'">`;
+  if(q.qVideo||q.aVideo)return `<span class="admin-q-thumb-ph">🎬</span>`;
+  if(q.qAudio||q.aAudio)return `<span class="admin-q-thumb-ph">🔊</span>`;
+  return `<span class="admin-q-thumb-ph">❓</span>`;
+}
 function adminQuestions(){
-  const list=S.questions.filter(q=>(adminCat==="all"||q.categoryId===adminCat)&&
-    (q.text+q.answer+(q.name||"")).includes(adminSearch));
+  // No category open yet → category sections overview.
+  if(adminCat==="all"||!catById(adminCat))return adminCategorySections();
+  return adminCategorySection(catById(adminCat));
+}
+function adminCategorySections(){
+  const term=adminCatSearch.trim();
+  const cats=S.categories.filter(c=>!term||c.name.includes(term)||(c.group||"").includes(term));
   $("#adminBody").innerHTML=`
-  <section class="card"><h3 id="qFormTitle">➕ إضافة سؤال</h3>
+  <section class="card admin-cat-head">
+    <h3>🗂️ أقسام الفئات — كل فئة لحالها</h3>
+    <p class="muted">اختر فئة (مثل باب الحارة أو ولا كلمة) عشان تعدّل أسئلتها وصورها وفيديوهاتها وتضيف عليها براحتك، بدون ما تختلط بباقي الفئات.</p>
+    <div class="row">
+      <input id="adminCatSearch" type="search" placeholder="🔎 بحث عن فئة…" value="${esc(adminCatSearch)}" style="max-width:340px">
+      <span class="muted">${cats.length} فئة · ${S.questions.length} سؤال</span>
+      <button type="button" class="btn-primary" id="adminAddCatBtn" style="padding:.6rem 1.4rem">➕ فئة جديدة</button>
+    </div>
+  </section>
+  <div id="adminNewCat"></div>
+  <div class="grid cats admin-cat-grid">${cats.map(c=>{const qs=qsOf(c.id);
+    const by=p=>qs.filter(q=>+q.points===p).length;
+    const media=qs.filter(q=>q.qImage||q.aImage).length;
+    const vids=qs.filter(q=>q.qVideo||q.aVideo).length;
+    return `<article class="card cat-card admin-cat-card">${catArt(c,"cat-card-art")}
+    <div class="body"><strong>${esc(c.icon||"")} ${esc(c.name)}</strong><br>
+    <span class="muted">${esc(c.group||"عامة")}${catType(c)!=="standard"?" · "+esc(SPECIAL_LABELS[catType(c)]||"خاصة"):""}</span><br>
+    <span class="muted">${qs.length} سؤال · 200×${by(200)} · 400×${by(400)} · 600×${by(600)}</span><br>
+    <span class="muted">🖼️ ${media} بصورة${vids?" · 🎬 "+vids+" بفيديو":""}</span>
+    <div class="row" style="justify-content:center;margin-top:.6rem">
+      <button type="button" class="btn-primary" data-open-cat="${esc(c.id)}" style="padding:.55rem 1.3rem">فتح القسم ✏️</button>
+    </div></div></article>`;}).join("")||'<p class="muted">ما فيه فئة بهالاسم</p>'}</div>`;
+  const search=$("#adminCatSearch");
+  search.oninput=e=>{adminCatSearch=e.target.value;
+    clearTimeout(e.target._h);e.target._h=setTimeout(()=>{adminCategorySections();
+      const el=$("#adminCatSearch");el.focus();
+      el.setSelectionRange(el.value.length,el.value.length);},300);};
+  $$("[data-open-cat]").forEach(b=>b.onclick=()=>{
+    adminCat=b.dataset.openCat;adminSearch="";adminPoints="all";adminEditingCat=null;
+    adminQuestions();window.scrollTo(0,0);});
+  $("#adminAddCatBtn").onclick=()=>{
+    $("#adminNewCat").innerHTML=adminCatFormHTML(null);
+    bindAdminCatForm(null);bindUploads($("#adminNewCat"));
+    $("#adminNewCat").scrollIntoView({behavior:"smooth"});};
+}
+function adminCatFormHTML(c){
+  return `<section class="card" style="margin:1rem 0"><h3>${c?"✏️ تعديل فئة: "+esc(c.name):"➕ إضافة فئة جديدة"}</h3>
+  <form id="catForm"><div class="grid two">
+    <label>الاسم<input name="name" required placeholder="مثال: ولا كلمة" value="${esc(c?c.name:"")}"></label>
+    <label>أيقونة<input name="icon" placeholder="🤫" value="${esc(c?c.icon||"":"")}"></label>
+    <label>المجموعة<input name="group" placeholder="عامة / خاصة / أطفال" value="${esc(c?c.group||"عامة":"عامة")}"></label>
+    <label>نوع الفئة<select name="type">
+      <option value="standard" ${c&&catType(c)==="standard"?"selected":""}>عادية</option>
+      ${Object.entries(SPECIAL_LABELS).map(([v,l])=>
+        `<option value="${v}" ${c&&catType(c)===v?"selected":""}>${l}</option>`).join("")}</select></label>
+    ${mediaField("image","صورة الفئة","image")}</div>
+    ${c&&c.image?`<p class="muted">الصورة الحالية:</p><img class="admin-cat-preview" src="${esc(safeURL(c.image))}" alt="">`:""}
+    <div class="row" style="margin-top:1rem">
+      <button class="btn-primary">💾 ${c?"حفظ تعديل الفئة":"حفظ الفئة"}</button>
+      <button type="button" class="btn-ghost" id="catFormCancel">إلغاء</button></div>
+  </form></section>`;
+}
+function bindAdminCatForm(c){
+  const form=$("#catForm");if(!form)return;
+  if(c&&form.elements.image)form.elements.image.value=c.image||"";
+  $("#catFormCancel").onclick=()=>{adminEditingCat=null;adminQuestions();};
+  form.onsubmit=async e=>{e.preventDefault();
+    const f=Object.fromEntries(new FormData(e.target));
+    if(c){Object.assign(c,f);toast("تم تحديث الفئة ✓");}
+    else{f.id=uid("cat");S.categories.push(f);adminCat=f.id;toast("تمت إضافة الفئة ✓");}
+    adminEditingCat=null;await save();adminQuestions();};
+}
+function adminCategorySection(c){
+  const all=qsOf(c.id);
+  const term=adminSearch.trim();
+  const list=all.filter(q=>(adminPoints==="all"||+q.points===+adminPoints)&&
+    (!term||(q.text+" "+q.answer+" "+(q.name||"")).includes(term)))
+    .slice().sort((a,b)=>(+a.points)-(+b.points));
+  const by=p=>all.filter(q=>+q.points===p).length;
+  $("#adminBody").innerHTML=`
+  <section class="card admin-cat-head">
+    <div class="row spread">
+      <button type="button" class="back-btn" id="adminBackCats">› كل الفئات</button>
+      <div class="row">
+        <button type="button" id="adminEditCat">✏️ تعديل الفئة وصورتها</button>
+        <button type="button" id="adminDelCat">🗑️ حذف الفئة</button>
+      </div>
+    </div>
+    <div class="admin-cat-title">${catArt(c,"admin-cat-art")}
+      <div><h3>${esc(c.icon||"")} ${esc(c.name)}</h3>
+      <p class="muted">${esc(c.group||"عامة")}${catType(c)!=="standard"?" · "+esc(SPECIAL_LABELS[catType(c)]||"خاصة"):""}
+      · ${all.length} سؤال (200×${by(200)} · 400×${by(400)} · 600×${by(600)})
+      · 🖼️ ${all.filter(q=>q.qImage||q.aImage).length} بصورة
+      · 🎬 ${all.filter(q=>q.qVideo||q.aVideo).length} بفيديو</p></div>
+    </div>
+    <div class="row" style="margin-top:.6rem">
+      <label style="flex:1;min-width:220px">الانتقال لفئة ثانية
+        <select id="adminCatJump">${catOptions(c.id)}</select></label>
+    </div>
+  </section>
+  <div id="adminEditCatBox">${adminEditingCat===c.id?adminCatFormHTML(c):""}</div>
+  <section class="card" style="margin-top:1rem"><h3 id="qFormTitle">➕ إضافة سؤال في «${esc(c.name)}»</h3>
     <form id="qForm"><input type="hidden" name="id">
     <div class="grid two">
-      <label>الفئة<select name="categoryId">${catOptions()}</select></label>
-      <label>النقاط<select name="points">${[200,400,600].map(p=>`<option>${p}</option>`).join("")}</select></label>
+      <label>الفئة<select name="categoryId">${catOptions(c.id)}</select></label>
+      <label>النقاط<select name="points">${[200,400,600,3600].map(p=>`<option>${p}</option>`).join("")}</select></label>
       <label>السؤال<input name="text" required placeholder="نص السؤال"></label>
       <label>الإجابة<input name="answer" required placeholder="نص الإجابة"></label>
       <label>الاسم في QR (ولا كلمة)<input name="name" placeholder="مثال: اسم اللاعب"></label>
@@ -1914,66 +2029,73 @@ function adminQuestions(){
     <div class="row" style="margin-top:1rem"><button class="btn-primary" type="submit">💾 حفظ السؤال</button>
     <button type="button" class="btn-ghost" id="qReset">مسح</button></div></form></section>
   <div class="row" style="margin:1rem 0">
-    <select id="adminCat" style="max-width:260px"><option value="all">كل الفئات</option>${catOptions(adminCat)}</select>
-    <input id="adminSearch" type="search" placeholder="🔎 بحث في الأسئلة…" value="${esc(adminSearch)}" style="max-width:320px">
-    <span class="muted">${list.length} سؤال</span></div>
-  <section class="card" style="overflow:auto"><table><thead><tr>
-    <th>الفئة</th><th>النقاط</th><th>السؤال</th><th>الإجابة</th><th>وسائط</th><th></th></tr></thead>
-    <tbody>${list.slice(0,300).map(q=>`<tr>
-      <td>${esc(catById(q.categoryId)?.name||"—")}</td><td>${q.points}</td>
-      <td>${esc(q.text)}${q.name?`<br><span class="muted">QR: ${esc(q.name)}</span>`:""}</td>
-      <td>${esc(q.answer)}</td>
-      <td>${[q.qImage&&"🖼️",q.qVideo&&"🎬",q.qAudio&&"🔊",q.aImage&&"🖼️✓"].filter(Boolean).join(" ")||"—"}</td>
-      <td><div class="row"><button data-edit-q="${esc(q.id)}">✏️</button>
-      ${isWalaQuestion(q)?`<button data-qr-q="${esc(q.id)}">📱 QR</button>`:""}<button data-del-q="${esc(q.id)}">🗑️</button></div></td></tr>`).join("")}
-    </tbody></table>${list.length>300?'<p class="muted">يعرض أول 300 — استخدم البحث/التصفية</p>':""}</section>`;
-  $("#adminCat").onchange=e=>{adminCat=e.target.value;adminQuestions();};
+    <input id="adminSearch" type="search" placeholder="🔎 بحث داخل «${esc(c.name)}»…" value="${esc(adminSearch)}" style="max-width:340px">
+    <div class="tabs" style="margin:0">${[["all","الكل"],[200,"200"],[400,"400"],[600,"600"],[3600,"3600"]]
+      .map(([v,l])=>`<button type="button" data-points="${v}" class="${String(adminPoints)===String(v)?"active":""}">${l}</button>`).join("")}</div>
+    <span class="muted">${list.length} من ${all.length} سؤال</span></div>
+  <div class="admin-q-list">${list.map(q=>`
+    <article class="card admin-q-card">${adminThumb(q)}
+      <div class="admin-q-main">
+        <div class="row"><span class="admin-badge admin-pts">${esc(q.points)} نقطة</span>${adminMediaBadges(q)}
+        ${q.name?`<span class="admin-badge">QR: ${esc(q.name)}</span>`:""}</div>
+        <p class="admin-q-text">${esc(q.text)}</p>
+        <p class="muted">الإجابة: <strong>${esc(q.answer)}</strong></p>
+        ${(q.items&&q.items.length)?`<p class="muted">${q.items.map(esc).join(" · ")}</p>`:""}
+      </div>
+      <div class="admin-q-actions">
+        <button type="button" data-edit-q="${esc(q.id)}">✏️ تعديل</button>
+        ${isWalaQuestion(q,c)?`<button type="button" data-qr-q="${esc(q.id)}">📱 QR</button>`:""}
+        <button type="button" data-del-q="${esc(q.id)}">🗑️ حذف</button>
+      </div>
+    </article>`).join("")||'<section class="card"><p class="muted">ما فيه أسئلة مطابقة هنا — أضف سؤالاً من النموذج فوق.</p></section>'}
+  </div>`;
+  bindUploads($("#adminBody"));
+  if(adminEditingCat===c.id)bindAdminCatForm(c);
+  $("#adminBackCats").onclick=()=>{adminCat="all";adminSearch="";adminPoints="all";
+    adminEditingCat=null;adminQuestions();window.scrollTo(0,0);};
+  $("#adminCatJump").onchange=e=>{adminCat=e.target.value;adminSearch="";
+    adminPoints="all";adminEditingCat=null;adminQuestions();window.scrollTo(0,0);};
+  $("#adminEditCat").onclick=()=>{adminEditingCat=adminEditingCat===c.id?null:c.id;
+    adminQuestions();
+    const box=$("#adminEditCatBox");if(box)box.scrollIntoView({behavior:"smooth"});};
+  $("#adminDelCat").onclick=async()=>{
+    if(!await askConfirm("حذف فئة «"+c.name+"» وكل أسئلتها ("+all.length+")؟"))return;
+    S.categories=S.categories.filter(x=>x.id!==c.id);
+    S.questions=S.questions.filter(q=>q.categoryId!==c.id);
+    adminCat="all";adminEditingCat=null;await save();toast("تم حذف الفئة");adminQuestions();};
+  $$("[data-points]").forEach(b=>b.onclick=()=>{
+    adminPoints=b.dataset.points==="all"?"all":+b.dataset.points;adminQuestions();});
   $("#adminSearch").oninput=e=>{adminSearch=e.target.value;
     clearTimeout(e.target._h);e.target._h=setTimeout(()=>{adminQuestions();
-      const el=$("#adminSearch");el.focus();el.setSelectionRange(el.value.length,el.value.length);},350);};
+      const el=$("#adminSearch");el.focus();
+      el.setSelectionRange(el.value.length,el.value.length);},350);};
   $("#qReset").onclick=()=>adminQuestions();
   $("#qForm").onsubmit=async e=>{e.preventDefault();
     const f=Object.fromEntries(new FormData(e.target));f.points=+f.points;
     f.items=(f.itemsText||"").split("\n").map(x=>x.trim()).filter(Boolean);delete f.itemsText;
     f.missing=parseInt(f.missing,10);if(isNaN(f.missing))f.missing=-1;
     if(!f.type)f.type=catType(catById(f.categoryId));
-    if(f.id){Object.assign(S.questions.find(q=>q.id===f.id),f);toast("تم تحديث السؤال");}
-    else{f.id=uid("q");S.questions.push(f);toast("تمت إضافة السؤال");}
-    await save();adminQuestions();};
-  $$("[data-edit-q]").forEach(b=>b.onclick=()=>{const q=S.questions.find(x=>x.id===b.dataset.editQ);
-    const form=$("#qForm");Object.entries(q).forEach(([k,v])=>{if(form.elements[k])form.elements[k].value=v??"";});
+    if(f.id){const old=S.questions.find(q=>q.id===f.id);
+      if(old)Object.assign(old,f);toast("تم تحديث السؤال ✓");}
+    else{f.id=uid("q");S.questions.push(f);toast("تمت إضافة السؤال في «"+c.name+"» ✓");}
+    adminCat=f.categoryId;await save();adminQuestions();};
+  $$("[data-edit-q]").forEach(b=>b.onclick=()=>{
+    const q=S.questions.find(x=>x.id===b.dataset.editQ);if(!q)return;
+    const form=$("#qForm");
+    Object.entries(q).forEach(([k,v])=>{if(form.elements[k])form.elements[k].value=v??"";});
     if(form.elements.itemsText)form.elements.itemsText.value=(q.items||[]).join("\n");
-    $("#qFormTitle").textContent="✏️ تعديل سؤال";window.scrollTo(0,0);});
+    $("#qFormTitle").textContent="✏️ تعديل سؤال في «"+c.name+"»";
+    form.scrollIntoView({behavior:"smooth"});
+    if(form.elements.text)form.elements.text.focus();});
   $$("[data-qr-q]").forEach(b=>b.onclick=()=>showQR(S.questions.find(x=>x.id===b.dataset.qrQ)));
-  $$("[data-del-q]").forEach(b=>b.onclick=async()=>{if(!await askConfirm("حذف هذا السؤال؟"))return;
-    S.questions=S.questions.filter(x=>x.id!==b.dataset.delQ);await save();adminQuestions();});
+  $$("[data-del-q]").forEach(b=>b.onclick=async()=>{
+    const q=S.questions.find(x=>x.id===b.dataset.delQ);
+    if(!await askConfirm("حذف هذا السؤال؟\n"+(q?q.text:"")))return;
+    S.questions=S.questions.filter(x=>x.id!==b.dataset.delQ);
+    await save();toast("تم حذف السؤال");adminQuestions();});
 }
 function adminCategories(){
-  $("#adminBody").innerHTML=`
-  <section class="card"><h3>➕ إضافة فئة</h3><form id="catForm"><div class="grid two">
-    <label>الاسم<input name="name" required placeholder="مثال: ولا كلمة"></label>
-    <label>أيقونة<input name="icon" placeholder="🤫"></label>
-    <label>المجموعة<input name="group" placeholder="عامة / خاصة / أطفال" value="عامة"></label>
-    <label>نوع الفئة<select name="type"><option value="standard">عادية</option>
-      ${Object.entries(SPECIAL_LABELS).map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></label>
-    ${mediaField("image","صورة الفئة","image")}</div>
-    <button class="btn-primary" style="margin-top:1rem">💾 حفظ الفئة</button></form></section>
-  <div class="grid cats" style="margin-top:1rem">${S.categories.map(c=>`
-    <article class="card cat-card">${catArt(c,"cat-card-art")}
-    <div class="body"><strong>${esc(c.icon||"")} ${esc(c.name)}</strong><br>
-    <span class="muted">${qsOf(c.id).length} سؤال</span>
-    <div class="row" style="justify-content:center;margin-top:.6rem">
-      <button data-cat-qs="${esc(c.id)}">الأسئلة</button><button data-del-cat="${esc(c.id)}">🗑️ حذف</button></div>
-    </div></article>`).join("")}</div>`;
-  $("#catForm").onsubmit=async e=>{e.preventDefault();
-    const f=Object.fromEntries(new FormData(e.target));f.id=uid("cat");
-    S.categories.push(f);await save();toast("تمت إضافة الفئة");adminCategories();};
-  $$("[data-cat-qs]").forEach(b=>b.onclick=()=>{adminCat=b.dataset.catQs;adminTab="questions";renderAdmin();});
-  $$("[data-del-cat]").forEach(b=>b.onclick=async()=>{
-    if(!await askConfirm("حذف الفئة وكل أسئلتها؟"))return;
-    S.categories=S.categories.filter(c=>c.id!==b.dataset.delCat);
-    S.questions=S.questions.filter(q=>q.categoryId!==b.dataset.delCat);
-    await save();adminCategories();});
+  adminCat="all";adminTab="questions";renderAdmin();
 }
 function parseBulk(raw,fallbackCat){
   raw=raw.trim();if(!raw)return[];
