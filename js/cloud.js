@@ -40,25 +40,21 @@ const PUBLIC_DOC="content";
 const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
-const STATIC_CONTENT_VERSION=123;
-// One-time owner migration, revision 124: the owner's legacy doc
-// predates the v123 release and union-merging it produced duplicate
-// categories (67 categories, same names with different ids). An
-// earlier stamp (ownerExactContentVersion=123, contentVersion up to
-// the duplicate publish) is already on the live owner doc, so the
-// migration revision must be strictly greater than that stamp or
-// the exact replace would never run for him. Owner load therefore
-// REPLACES his categories/questions with the exact static v123
-// public content (39 categories / 1278 questions), stamps
-// ownerExactContentVersion=124, and force-publishes at version
-// >=126 so no stale duplicate publish (124/125) can win again.
-// The stamp is a migration revision, not a content version:
-// contentVersion tracks the static/published version separately.
-// After the stamp, owner edits/deletions behave normally and the
-// static v123 release is never re-applied over them.
-const OWNER_EXACT_CONTENT_VERSION=124; // migration revision > live stamp 123
-const OWNER_EXACT_STATIC_VERSION=123; // static release applied exactly
-const OWNER_PUBLISH_VERSION_FLOOR=126; // strictly greater than 125
+const STATIC_CONTENT_VERSION=128;
+// One-time owner migration, revision 125: static v128 rewrites
+// the four newest categories' image URLs to habwah.pages.dev
+// (their assets were never uploaded to Vercel), so the owner doc
+// (stamp 124, content/publish 127) must exact-replace from the
+// static v128 release (39 categories / 1278 questions), stamp
+// ownerExactContentVersion=125, and force-publish at version
+// >=129 so no stale v127 publish can win again. The stamp is a
+// migration revision, not a content version: contentVersion
+// tracks the static/published version separately. After the
+// stamp, owner edits/deletions behave normally and the static
+// v128 release is never re-applied over them.
+const OWNER_EXACT_CONTENT_VERSION=125; // migration revision > live stamp 124
+const OWNER_EXACT_STATIC_VERSION=128; // static release applied exactly
+const OWNER_PUBLISH_VERSION_FLOOR=129; // strictly greater than live publish 127
 // Owner edits auto-publish to Firestore (version+1); clients load
 // static content.json first, then check the Firestore meta version
 // at most once per device per 6h and only fetch chunks if newer.
@@ -251,7 +247,7 @@ function mergePublicIntoOwner(state,pub){
        &&!validCurrentGame(state.currentGame,state.categories,state.questions))
       state.currentGame=null;
     state.ownerExactContentVersion=OWNER_EXACT_CONTENT_VERSION;
-    // Until the force-publish lands (>=126) this state is based
+    // Until the force-publish lands (>=129) this state is based
     // on the static release version, whatever stale version the
     // duplicate doc claimed.
     state.contentVersion=pubVersion;
@@ -259,12 +255,12 @@ function mergePublicIntoOwner(state,pub){
   }
   // Already migrated: ignore the whole stale duplicate era.
   // A migrated owner reloading before his >=126 publish lands
-  // (contentVersion still 123) must not union-merge the duplicate
+  // (contentVersion still 128) must not union-merge the duplicate
   // 124/125 public copy back into his exact state.
   if(pubVersion<OWNER_PUBLISH_VERSION_FLOOR)return false;
   // Never re-apply the same/older release over owner edits or
   // deletions. Compare content versions only —
-  // the migration stamp (124) must not block a future static
+  // the migration stamp (125) must not block a future static
   // release that happens to share its number.
   const ownVersion=Number(state.contentVersion)||0;
   if(pubVersion<=ownVersion)return false;
@@ -280,7 +276,7 @@ function mergePublicIntoOwner(state,pub){
   return contentHash(state.categories,state.questions)!==before;
 }
 // True while the exact migration has not happened yet, or it has
-// happened but its >=126 publish has not landed yet.
+// happened but its >=129 publish has not landed yet.
 function ownerMigrationPending(state){
   if(!state)return false;
   if((Number(state.ownerExactContentVersion)||0)
@@ -344,7 +340,7 @@ const FirebaseAdapter={
   _chunkRef(i){return this._sdk.fsMod.doc(this._db,PUBLIC_COLLECTION,"chunk_"+i);},
   // Content source for owner sync: before the exact migration the
   // static release wins even over a newer cached/Firestore copy
-  // (stale v124); after it, the normal public copy applies.
+  // (stale v127); after it, the normal public copy applies.
   _ownerContentSource(state){
     if(state&&(Number(state.ownerExactContentVersion)||0)
        <OWNER_EXACT_CONTENT_VERSION){
@@ -437,7 +433,7 @@ const FirebaseAdapter={
                 updatedAtMillis:d.updatedAtMillis||null,source:"static",
                 hash:contentHash(d.categories,d.questions)};
               // Record the static release before any newer cached
-              // overlay replaces it: owner migration needs v123
+              // overlay replaces it: owner migration needs v128
               // even when a stale Firestore v124 outranks it.
               this._staticPublic=next;
               // Never downgrade a newer cached Firestore overlay.
@@ -451,8 +447,8 @@ const FirebaseAdapter={
               // Throttled Firestore version check (meta only).
               // Bypass the throttle while the cached copy predates
               // the exact-migration publish floor: clients holding
-              // the stale duplicate publish (124/125) must pick up
-              // the exact >=126 publish on next load, not in 6h.
+              // the stale v127 publish must pick up
+              // the exact >=129 publish on next load, not in 6h.
               if(publicCheckDue()
                  ||(next.version||0)<OWNER_PUBLISH_VERSION_FLOOR){
                 markPublicCheck(); // mark first: quota errors throttle too
@@ -564,7 +560,7 @@ const FirebaseAdapter={
       }else if(ownerMigrationPending(state)
                &&(Number(state.ownerExactContentVersion)||0)
                  >=OWNER_EXACT_CONTENT_VERSION){
-        // Migrated earlier but the >=126 publish never landed.
+        // Migrated earlier but the >=129 publish never landed.
         this._schedulePublish(state,true);
       }
       return true;
