@@ -151,6 +151,10 @@ function ensureState(){if(!S)return;S.activation=S.activation||{enabled:false,co
   S.reports=S.reports||[];
   const frozenContent=!!currentUser()&&!isOwner();
   if(frozenContent)return;
+  // Public overlay active: owner-published content is authoritative
+  // for guests too — never resurrect deleted seed categories or
+  // migrate placeholder text over the owner's published questions.
+  if(!isOwner()&&HabwahDB.publicContent)return;
   // Seed v2: merge newly added categories (ولا كلمة كروية/مطاعم السعودية/
   // قصص الأنبياء) into existing cloud/local state once, without wiping data
   if(!S.seedV2&&window.HABWAH_SEED){let added=false;
@@ -1370,12 +1374,47 @@ function renderAdmin(){
               ["reports","🚩 بلاغات VAR"+(S.reports.length?" ("+S.reports.length+")":"")],
               ["cloud","☁️ السحابة والنسخ"]];
   app.innerHTML=`<div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button><h1 class="section-title">لوحة التحكم</h1></div>
+  <section class="card" id="publishBar" style="display:flex;gap:.8rem;align-items:center;justify-content:space-between;flex-wrap:wrap">
+    ${publishBarHTML()}
+  </section>
   <div class="tabs">${tabs.map(([id,label])=>`
     <button data-tab="${id}" class="${adminTab===id?"active":""}">${label}</button>`).join("")}</div>
   <div id="adminBody"></div>`;
   $$("[data-tab]").forEach(b=>b.onclick=()=>{adminTab=b.dataset.tab;renderAdmin();});
+  bindPublishBtn();
   setTimeout(()=>bindUploads(),0);
   ({questions:adminQuestions,categories:adminCategories,bulk:adminBulk,ai:adminAI,codes:adminCodes,reports:adminReports,cloud:adminCloud}[adminTab]||adminQuestions)();
+}
+function publishBarHTML(){
+  const pm=HabwahDB.publicMeta;
+  const pmDate=pm&&pm.updatedAt
+    ?new Date(pm.updatedAt).toLocaleString("ar-SA",{dateStyle:"medium",timeStyle:"short"}):"";
+  const text=pm&&pm.status==="published"
+    ?`🌍 منشور للكل ✓ آخر نشر: ${esc(pmDate)} · إصدار ${esc(pm.version)} · ${esc(pm.categories)} فئة / ${esc(pm.questions)} سؤال — أي تعديل هنا يوصل كل الحسابات والضيوف تلقائياً`
+    :pm&&pm.status==="error"
+    ?`⚠️ النشر للكل متعذّر الحين (${esc(pm.error||"")}) — تعديلاتك محفوظة بحسابك، جرّب النشر مرة ثانية`
+    :`🌍 لسا ما نُشر المحتوى للكل — انشره عشان فئاتك وأسئلتك توصل كل الحسابات والضيوف`;
+  return `<span>${text}</span>
+    <button type="button" class="btn-primary" id="publishAllBtn">🌍 نشر للكل الآن</button>`;
+}
+function bindPublishBtn(){
+  const btn=$("#publishAllBtn");if(!btn)return;
+  btn.onclick=async()=>{
+    btn.disabled=true;btn.textContent="جارٍ النشر للكل…";
+    try{
+      await save();
+      const meta=await HabwahDB.publishPublicContent(true);
+      toast("تم النشر للكل ✓ إصدار "+meta.version);
+    }catch(err){
+      toast(err&&err.code==="content-too-large"
+        ?"المحتوى أكبر من حد النشر (100 فئة / 3000 سؤال)"
+        :"تعذّر النشر للكل — تأكد من الإنترنت وحاول مرة ثانية");
+    }
+    updatePublishBar();};
+}
+function updatePublishBar(){
+  const bar=$("#publishBar");if(!bar)return;
+  bar.innerHTML=publishBarHTML();bindPublishBtn();
 }
 function catOptions(sel){return S.categories.map(c=>
   `<option value="${c.id}" ${c.id===sel?"selected":""}>${esc(c.icon||"")} ${esc(c.name)}</option>`).join("");}
@@ -2046,6 +2085,8 @@ function headerPills(){
 }
 window.addEventListener("habwah-auth",e=>{
   renderAuth(e.detail);
+  if(e.detail&&e.detail.publicMeta&&view==="admin"&&isOwner()
+     &&!(e.detail.state))updatePublishBar();
   if(e.detail&&e.detail.state&&S){
     S=HabwahDB.state;ensureState();
     if(e.detail.accountChanged){
@@ -2053,6 +2094,12 @@ window.addEventListener("habwah-auth",e=>{
       game=(S.currentGame&&!S.currentGame.finished)?S.currentGame:null;
       if(["board","question","answer","setup","winner"].includes(view))nav("home");
       else if(["home","admin","history","account"].includes(view))nav(view);
+    }else if(e.detail.publicContentChanged){
+      // Owner published new content: refresh selection/home, never
+      // disturb a game in progress (adapter defers during games).
+      if(setup&&Array.isArray(setup.cats))
+        setup.cats=setup.cats.filter(id=>catById(id));
+      if(["home","setup","history","account"].includes(view))nav(view);
     }else if(["home","admin","history","account"].includes(view))nav(view);
   }
   if(e.detail&&e.detail.syncStatus==="local-only"&&e.detail.user)
@@ -2255,6 +2302,13 @@ function renderAccount(){
 // ── Boot ─────────────────────────────────────────────────────────
 (async function boot(){
   S=await HabwahDB.init();ensureState();initTheme();
+  // Owner edits reach everyone: refresh global content on focus
+  // and every minute (adapter throttles + defers during games).
+  const refreshPublic=()=>{if(!document.hidden)
+    HabwahDB.refreshPublicContent(false).catch(()=>{});};
+  window.addEventListener("focus",refreshPublic);
+  document.addEventListener("visibilitychange",refreshPublic);
+  setInterval(refreshPublic,60000);
   renderAuth();headerPills();
   const params=new URLSearchParams(location.search);
   if(params.get("reveal")){document.body.classList.add("game-mode");

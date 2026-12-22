@@ -31,6 +31,13 @@ const OWNER_COLLECTION="habwah_web";
 const OWNER_DOC="state";
 const USERS_COLLECTION="habwah_users";
 const CODES_COLLECTION="habwah_codes";
+// Global content: owner-published categories/questions every client
+// (guest, new, existing non-owner) reads. Owner admin edits must
+// reach everyone — per-user docs stay frozen by rules, so public
+// content is an overlay layer, never written into habwah_users docs.
+const PUBLIC_COLLECTION="habwah_public";
+const PUBLIC_DOC="content";
+const PUBLIC_KEY="habwah_public_content_v1";
 const SDK="https://www.gstatic.com/firebasejs/10.12.5/";
 const clone=(v)=>JSON.parse(JSON.stringify(v));
 const emailOf=(u)=>String((u&&u.email)||"").trim().toLowerCase();
@@ -100,6 +107,25 @@ function readLocal(key){
 function writeLocal(key,state){
   try{localStorage.setItem(key,JSON.stringify(state));return true;}catch(e){return false;}
 }
+function validPublic(d){
+  return !!d&&Array.isArray(d.categories)&&Array.isArray(d.questions)
+    &&d.categories.length<=100&&d.questions.length<=3000
+    &&d.categories.every(c=>c&&typeof c.id==="string"&&typeof c.name==="string")
+    &&d.questions.every(q=>q&&typeof q.id==="string"&&typeof q.categoryId==="string");
+}
+function contentHash(categories,questions){
+  const s=JSON.stringify([categories,questions]);let h=5381;
+  for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;
+  return s.length+":"+h.toString(36);
+}
+function readPublicCache(){
+  try{const raw=localStorage.getItem(PUBLIC_KEY);if(!raw)return null;
+    const d=JSON.parse(raw);return validPublic(d)?d:null;}catch(e){return null;}
+}
+function writePublicCache(d){
+  try{if(d)localStorage.setItem(PUBLIC_KEY,JSON.stringify(d));
+    else localStorage.removeItem(PUBLIC_KEY);}catch(e){}
+}
 const LocalAdapter={
   name:"local",
   async load(){return readLocal(GUEST_KEY)||seedState(null);},
@@ -113,6 +139,12 @@ const FirebaseAdapter={
   syncStatus:"loading",
   _sdk:null,_auth:null,_db:null,_initPromise:null,_authReady:null,
   _loadedUid:undefined,_queue:Promise.resolve(),_pendingProfile:null,
+  // Public-content overlay state. _frozen: original categories/
+  // questions of each non-owner/guest doc+cache, restored on every
+  // write so rules contentFrozen always passes.
+  _public:readPublicCache(),_publicMeta:null,_publicFetchedAt:0,
+  _publicPromise:null,_frozen:{},_publishTimer:null,_publishing:null,
+  _ownerCloudLoaded:false,_publicPendingApply:false,
 
   get isOwner(){return isOwnerUser(this.user);},
   _userInfo(user){
@@ -129,6 +161,168 @@ const FirebaseAdapter={
     try{window.dispatchEvent(new CustomEvent("habwah-auth",{detail}));}catch(e){}
   },
   _setStatus(status){this.status=status;this._emit();},
+  get publicContent(){return this._public;},
+  get publicMeta(){
+    if(!this._public&&!this._publicMeta)return null;
+    const p=this._public||{};
+    return Object.assign({version:p.version||0,
+      updatedAt:p.updatedAtMillis||null,
+      categories:(p.categories||[]).length,questions:(p.questions||[]).length,
+      hash:p.hash||null},this._publicMeta||{});
+  },
+  _publicRef(){return this._sdk.fsMod.doc(this._db,PUBLIC_COLLECTION,PUBLIC_DOC);},
+  _frozenKey(user){return user?user.uid:"guest";},
+  _captureFrozen(user,state){
+    if(!state||isOwnerUser(user))return;
+    this._frozen[this._frozenKey(user)]=
+      {categories:clone(state.categories||[]),questions:clone(state.questions||[])};
+  },
+  // Replace overlay content with the doc's original frozen content
+  // before any cloud/local-cache write for non-owners and guests.
+  _stripOverlay(snapshot,user){
+    if(!snapshot||isOwnerUser(user))return snapshot;
+    const f=this._frozen[this._frozenKey(user)];
+    if(f){snapshot.categories=clone(f.categories);snapshot.questions=clone(f.questions);}
+    else if(this._public){
+      // No frozen baseline known: seed content is the only safe
+      // create-valid content (caps 25/200 in rules validCreate).
+      snapshot.categories=clone(window.HABWAH_SEED.categories);
+      snapshot.questions=clone(window.HABWAH_SEED.questions);
+    }
+    return snapshot;
+  },
+  _applyOverlay(state,user){
+    if(!state||isOwnerUser(user)||!this._public)return state;
+    state.categories=clone(this._public.categories);
+    state.questions=clone(this._public.questions);
+    return state;
+  },
+  async _fetchPublic(force){
+    const now=Date.now();
+    if(!force&&this._publicPromise)return this._publicPromise;
+    if(!force&&now-this._publicFetchedAt<30000&&this._publicFetchedAt)
+      return this._public;
+    this._publicPromise=(async()=>{
+      try{
+        await this._init();
+        const snap=await this._sdk.fsMod.getDoc(this._publicRef());
+        this._publicFetchedAt=Date.now();
+        if(snap.exists()&&validPublic(snap.data())){
+          const d=snap.data();
+          const millis=d.updatedAt&&typeof d.updatedAt.toMillis==="function"
+            ?d.updatedAt.toMillis()
+            :(typeof d.updatedAtMillis==="number"?d.updatedAtMillis:null);
+          const next={categories:d.categories,questions:d.questions,
+            version:Number(d.version)||0,updatedAtMillis:millis,
+            hash:contentHash(d.categories,d.questions)};
+          const changed=!this._public||this._public.hash!==next.hash
+            ||this._public.version!==next.version;
+          this._public=next;writePublicCache(next);
+          this._publicMeta={status:"published",error:null};
+          return {content:next,changed};
+        }
+        if(!snap.exists()){
+          // Never published yet (or removed): seed fallback.
+          const changed=!!this._public;
+          this._public=null;writePublicCache(null);
+          this._publicMeta={status:"unpublished",error:null};
+          return {content:null,changed};
+        }
+        this._publicMeta={status:"error",error:"invalid-public-content"};
+        return {content:this._public,changed:false};
+      }catch(e){
+        // Rules not published yet / offline: keep cached overlay.
+        this._publicFetchedAt=Date.now();
+        this._publicMeta={status:this._public?"published":"unpublished",
+          error:(e&&e.code)||"fetch-failed"};
+        return {content:this._public,changed:false};
+      }finally{this._publicPromise=null;}
+    })();
+    return this._publicPromise;
+  },
+  // Refresh public content (focus/interval/manual). Applies overlay
+  // to the live state unless a game is in progress (board question
+  // ids must keep resolving); deferred apply happens on next save
+  // after the game ends, or next load.
+  async refreshPublicContent(force){
+    const before=this._public?this._public.hash:null;
+    const res=await this._fetchPublic(force);
+    const after=this._public?this._public.hash:null;
+    if(before===after&&!this._publicPendingApply)return false;
+    const state=window.HabwahDB&&window.HabwahDB.state;
+    if(!state||this.isOwner)return true;
+    if(state.currentGame&&!state.currentGame.finished){
+      this._publicPendingApply=true;return true;
+    }
+    this._publicPendingApply=false;
+    this._applyOverlay(state,this.user);
+    this._emit({state,publicContentChanged:true});
+    return true;
+  },
+  // Owner only: publish current categories+questions for everyone.
+  // Reads the live public doc first for version monotonicity and to
+  // skip no-op publishes. Only content fields — never profile,
+  // history, entitlements, codes or reports.
+  async publishPublicContent(state,force){
+    if(!this.isOwner)
+      throw Object.assign(new Error("owner-only"),{code:"owner-only"});
+    if(this._publishing)return this._publishing;
+    this._publishing=(async()=>{
+      await this._init();
+      const categories=clone(state.categories||[]);
+      const questions=clone(state.questions||[]);
+      if(categories.length>100||questions.length>3000)
+        throw Object.assign(new Error("content-too-large"),
+          {code:"content-too-large"});
+      const hash=contentHash(categories,questions);
+      let version=0;
+      try{
+        const snap=await this._sdk.fsMod.getDoc(this._publicRef());
+        if(snap.exists()){
+          const d=snap.data();version=Number(d.version)||0;
+          if(!force&&validPublic(d)
+             &&contentHash(d.categories,d.questions)===hash){
+            this._public={categories:d.categories,questions:d.questions,
+              version,updatedAtMillis:d.updatedAt&&d.updatedAt.toMillis
+                ?d.updatedAt.toMillis():null,hash};
+            writePublicCache(this._public);
+            this._publicMeta={status:"published",error:null};
+            this._emit({publicMeta:this.publicMeta});
+            return this.publicMeta;
+          }
+        }
+      }catch(e){
+        if(e&&e.code==="permission-denied")throw e; // rules not live yet
+        console.warn("Habwah public version read:",e);
+      }
+      await this._sdk.fsMod.setDoc(this._publicRef(),{
+        categories,questions,version:version+1,
+        updatedAt:this._sdk.fsMod.serverTimestamp(),
+        updatedBy:this.user.uid});
+      this._public={categories,questions,version:version+1,
+        updatedAtMillis:Date.now(),hash};
+      this._publicFetchedAt=Date.now();
+      writePublicCache(this._public);
+      this._publicMeta={status:"published",error:null};
+      this._emit({publicMeta:this.publicMeta});
+      return this.publicMeta;
+    })();
+    try{return await this._publishing;}
+    catch(e){
+      this._publicMeta={status:"error",error:(e&&e.code)||"publish-failed"};
+      this._emit({publicMeta:this.publicMeta});
+      throw e;
+    }finally{this._publishing=null;}
+  },
+  _schedulePublish(state){
+    if(!this.isOwner)return;
+    clearTimeout(this._publishTimer);
+    this._publishTimer=setTimeout(()=>{
+      const live=(window.HabwahDB&&window.HabwahDB.state)||state;
+      this.publishPublicContent(live,false)
+        .catch(e=>console.warn("Habwah publish for all failed:",e));
+    },800);
+  },
   _enqueue(fn){
     const run=this._queue.then(fn,fn);
     this._queue=run.then(()=>{},()=>{});
@@ -204,7 +398,8 @@ const FirebaseAdapter={
     const target=user||this.user;
     if(!target)throw new Error("not-signed-in");
     const {fsMod}=this._sdk;
-    const clean=normalizeEntitlements(clone(state),target);
+    const clean=normalizeEntitlements(
+      this._stripOverlay(clone(state),target),target);
     await fsMod.setDoc(this._stateRef(target),Object.assign(clean,{
       updatedAt:fsMod.serverTimestamp(),updatedBy:target.uid}));
     try{localStorage.removeItem(pendingKeyForUser(target));}catch(e){}
@@ -214,18 +409,39 @@ const FirebaseAdapter={
   async _loadForUser(user){
     const key=cacheKeyForUser(user);
     const local=readLocal(key);
+    // Fetch global content in parallel; cached overlay applies
+    // immediately, fresh copy within a short wait.
+    const publicFetch=this._fetchPublic(false).catch(()=>null);
+    const waitPublic=async()=>{
+      await Promise.race([publicFetch,
+        new Promise(r=>setTimeout(r,3000))]);
+    };
     if(!user){
       this.syncStatus="local";this.status="signed-out";
-      return local||seedState(null);
+      const guest=local||seedState(null);
+      this._captureFrozen(null,guest);
+      await waitPublic();
+      return this._applyOverlay(guest,null);
     }
     try{
       const snap=await this._sdk.fsMod.getDoc(this._stateRef(user));
       if(snap.exists()&&validState(snap.data())){
         const cloud=this._applyPendingProfile(normalize(snap.data()),user);
+        this._captureFrozen(user,cloud);
         writeLocal(key,cloud);
         try{localStorage.removeItem(pendingKeyForUser(user));}catch(e){}
         this.syncStatus="synced";this.status="signed-in";
-        return cloud;
+        if(isOwnerUser(user)){
+          this._ownerCloudLoaded=true;
+          await waitPublic();
+          // First publish / heal drift: owner cloud doc is truth.
+          if(!this._public
+             ||this._public.hash!==contentHash(cloud.categories,cloud.questions))
+            this._schedulePublish(cloud);
+          return cloud;
+        }
+        await waitPublic();
+        return this._applyOverlay(cloud,user);
       }
       // No cloud doc yet.
       let initial;
@@ -247,26 +463,48 @@ const FirebaseAdapter={
           Number(initial.trialGamesLeft??(initial.trial&&initial.trial.gamesLeft))||0));
         initial.trial={used:initial.trialGamesLeft<=0,gamesLeft:initial.trialGamesLeft};
         initial.activation={enabled:false,codes:[]};
+        // First doc must satisfy validCreate caps; a cached public
+        // overlay is not this account's frozen content.
+        await waitPublic();
+        if(initial.categories.length>25||initial.questions.length>200
+           ||(this._public&&contentHash(initial.categories,initial.questions)
+              ===this._public.hash)){
+          initial.categories=clone(window.HABWAH_SEED.categories);
+          initial.questions=clone(window.HABWAH_SEED.questions);
+        }
       }
+      this._captureFrozen(user,initial);
       writeLocal(key,initial);
       try{
         await this._push(initial,user);
         this.syncStatus="synced";
+        if(isOwnerUser(user))this._ownerCloudLoaded=true;
       }catch(e){
         console.warn("Habwah first sync deferred:",e);
         this.syncStatus=(e&&e.code==="permission-denied")?"local-only":"offline";
         try{localStorage.setItem(pendingKeyForUser(user),"1");}catch(_){}
       }
       this.status=this.syncStatus==="local-only"?"local-only":"signed-in";
-      return initial;
+      if(isOwnerUser(user)){
+        await waitPublic();
+        if(this._ownerCloudLoaded&&(!this._public
+           ||this._public.hash!==contentHash(initial.categories,initial.questions)))
+          this._schedulePublish(initial);
+        return initial;
+      }
+      await waitPublic();
+      return this._applyOverlay(initial,user);
     }catch(e){
       console.warn("Habwah cloud load, using this account's local cache:",e);
       const denied=e&&e.code==="permission-denied";
       this.syncStatus=denied?"local-only":"offline";
       this.status=denied?"local-only":"signed-in";
       const fallback=local||seedState(user,this._pendingProfile);
+      this._captureFrozen(user,fallback);
       writeLocal(key,fallback);
-      return fallback;
+      await waitPublic();
+      // Owner fallback cache is never auto-published (may be stale).
+      return isOwnerUser(user)?fallback:this._applyOverlay(fallback,user);
     }
   },
   _activate(user,force){
@@ -292,7 +530,11 @@ const FirebaseAdapter={
         // account when it resolves.
         this.syncStatus="local";this.status="signed-out";
         this._loadedUid=null;
-        return readLocal(GUEST_KEY)||seedState(null);
+        const guest=readLocal(GUEST_KEY)||seedState(null);
+        this._captureFrozen(null,guest);
+        this._fetchPublic(false).then(()=>this.refreshPublicContent(false))
+          .catch(()=>{});
+        return this._applyOverlay(guest,null);
       }
       this.user=user||null;
       const state=await this._loadForUser(this.user);
@@ -302,15 +544,23 @@ const FirebaseAdapter={
     }catch(e){
       console.warn("Firebase load, guest cache:",e);
       this.syncStatus="local";this.status="offline";this._loadedUid=null;
-      return readLocal(GUEST_KEY)||seedState(null);
+      const guest=readLocal(GUEST_KEY)||seedState(null);
+      this._captureFrozen(null,guest);
+      return this._applyOverlay(guest,null);
     }
   },
   async save(state){
     const user=this.user;
     const key=cacheKeyForUser(user);
-    const snapshot=normalizeEntitlements(clone(state),user);
+    const snapshot=normalizeEntitlements(
+      this._stripOverlay(clone(state),user),user);
     writeLocal(key,snapshot);
-    if(!user)return true;
+    if(!user){
+      if(this._publicPendingApply&&(!state.currentGame||state.currentGame.finished)){
+        this._publicPendingApply=false;this._applyOverlay(state,null);
+        this._emit({state,publicContentChanged:true});}
+      return true;
+    }
     return this._enqueue(async()=>{
       // If the account switched while queued, do not write the old
       // account's state into the new account's doc.
@@ -319,6 +569,18 @@ const FirebaseAdapter={
         if(!this._sdk)await this._init();
         await this._push(snapshot,user);
         if(this.syncStatus!=="synced"){this.syncStatus="synced";this.status="signed-in";this._emit();}
+        // Owner content edits reach everyone automatically.
+        if(isOwnerUser(user)){
+          this._ownerCloudLoaded=true;
+          if(!this._public||this._public.hash
+             !==contentHash(state.categories,state.questions))
+            this._schedulePublish(state);
+        }else if(this._publicPendingApply
+                 &&(!state.currentGame||state.currentGame.finished)){
+          this._publicPendingApply=false;
+          this._applyOverlay(state,user);
+          this._emit({state,publicContentChanged:true});
+        }
         return true;
       }catch(e){
         console.warn("Habwah save failed (kept in this account's local cache):",e);
@@ -355,9 +617,10 @@ const FirebaseAdapter={
             const localTrial=typeof state.trialGamesLeft==="number"?state.trialGamesLeft:1;
             const cloudTrial=typeof cloud.trialGamesLeft==="number"?cloud.trialGamesLeft
               :(cloud.trial&&typeof cloud.trial.gamesLeft==="number"?cloud.trial.gamesLeft:1);
-            // Cloud content is frozen by rules; adopt it. Entitlements
-            // from cloud, except trial never goes back up.
-            state.categories=cloud.categories;state.questions=cloud.questions;
+            // Cloud content is frozen by rules; adopt it as the
+            // write baseline, keep public overlay for display.
+            // Entitlements from cloud, except trial never goes up.
+            this._captureFrozen(user,cloud);
             state.creditGames=typeof cloud.creditGames==="number"?cloud.creditGames
               :Math.max(0,Number(cloud.credit&&cloud.credit.games)||0);
             state.redeemedCodes=Array.isArray(cloud.redeemedCodes)?cloud.redeemedCodes:[];
@@ -365,7 +628,9 @@ const FirebaseAdapter={
             normalizeEntitlements(state,user);
             await this._push(clone(state),user);
             this.syncStatus="synced";this.status="signed-in";
-            writeLocal(cacheKeyForUser(user),clone(state));
+            writeLocal(cacheKeyForUser(user),
+              this._stripOverlay(clone(state),user));
+            this._applyOverlay(state,user);
             this._emit({state});
             return true;
           }
@@ -387,7 +652,8 @@ const FirebaseAdapter={
     if(!user||isOwnerUser(user))return true;
     await this._init();
     const {fsMod}=this._sdk;
-    const snapshot=normalizeEntitlements(clone(state),user);
+    const snapshot=normalizeEntitlements(
+      this._stripOverlay(clone(state),user),user);
     return this._enqueue(async()=>{
       if((this.user?this.user.uid:null)!==user.uid)
         throw Object.assign(new Error("account-switched"),{code:"account-switched"});
@@ -410,6 +676,7 @@ const FirebaseAdapter={
             throw Object.assign(new Error("entitlement-mismatch"),{code:"entitlement-mismatch"});
           snapshot.redeemedCodes=Array.isArray(cloud.redeemedCodes)?cloud.redeemedCodes:[];
           snapshot.categories=cloud.categories;snapshot.questions=cloud.questions;
+          this._captureFrozen(user,snapshot);
           normalizeEntitlements(snapshot,user);
         }else{
           // First doc created by starting the trial: validCreate
@@ -574,6 +841,8 @@ const FirebaseAdapter={
     if(!this._sdk){
       this.user=null;this.syncStatus="local";this.status="signed-out";
       const state=readLocal(GUEST_KEY)||seedState(null);
+      this._captureFrozen(null,state);
+      this._applyOverlay(state,null);
       this._loadedUid=null;
       if(window.HabwahDB)window.HabwahDB.state=state;
       this._emit({state,accountChanged:true});
@@ -602,6 +871,14 @@ window.HabwahDB={
   get isOwner(){return isOwnerUser(this.adapter.user);},
   get status(){return this.adapter.status||"local";},
   get syncStatus(){return this.adapter.syncStatus||"local";},
+  get publicContent(){return this.adapter.publicContent||null;},
+  get publicMeta(){return this.adapter.publicMeta||null;},
+  async publishPublicContent(force){
+    if(!this.adapter.publishPublicContent)throw new Error("owner-only");
+    return this.adapter.publishPublicContent(this.state,!!force);},
+  async refreshPublicContent(force){
+    return this.adapter.refreshPublicContent
+      ?this.adapter.refreshPublicContent(!!force):false;},
   statePathForUser, cacheKeyForUser, isOwnerUser,
   async init(){try{this.state=await this.adapter.load();}
     catch(e){console.warn(e);this.state=await LocalAdapter.load();}
@@ -623,7 +900,10 @@ window.HabwahDB={
       this.state.redeemedCodes=Array.isArray(prev.redeemedCodes)?prev.redeemedCodes:[];
       this.state.trial={used:this.state.trialGamesLeft<=0,gamesLeft:this.state.trialGamesLeft};
       this.state.credit={games:this.state.creditGames};}
-    return this.save();},
+    const ok=await this.save();
+    if(!this.isOwner&&this.adapter._applyOverlay)
+      this.adapter._applyOverlay(this.state,this.adapter.user);
+    return ok;},
   async signIn(extra){return this.adapter.signIn(extra);},
   async registerEmail(data){return this.adapter.registerEmail(data);},
   async signInEmail(data){return this.adapter.signInEmail(data);},
