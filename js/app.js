@@ -333,7 +333,7 @@ function initTheme(){
 }
 function mediaField(name,label,kind){
   return`<label>${label}<span class="upload-row"><input name="${name}" dir="ltr" placeholder="${kind==="video"?"رابط يوتيوب أو MP4 — أو ارفع من الجهاز":"رابط أو ارفع من الجهاز"}">
-  <button type="button" class="upload-btn" data-upload="${name}" data-kind="${kind}">⬆️ رفع</button></span>${kind==="video"?`<span class="muted">يقبل رابط يوتيوب (watch / youtu.be / shorts) مع وقت البدء t=، أو رابط MP4/WebM مباشر</span>`:""}</label>`;
+  <button type="button" class="upload-btn" data-upload="${name}" data-kind="${kind}">⬆️ رفع</button></span>${kind==="video"?`<span class="muted">يقبل رابط يوتيوب (watch / youtu.be / shorts) كمقطع قصير بوقت البدء والنهاية، مثال: <span dir="ltr">watch?v=ID&amp;t=120&amp;end=125</span> (5 ثوانٍ)، أو رابط MP4/WebM مباشر</span>`:""}</label>`;
 }
 function bindUploads(root){
   $$("[data-upload]",root||document).forEach(btn=>btn.onclick=()=>{
@@ -388,12 +388,27 @@ function youtubeEmbedURL(url){
     else{const m=u.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/);if(m)id=m[1];}
   }else return"";
   if(!/^[A-Za-z0-9_-]{11}$/.test(id))return"";
-  // Timestamp: t=90 / t=90s / t=1m30s / t=1h2m3s / start=90
-  let start=0;const t=u.searchParams.get("t")||u.searchParams.get("start")||"";
-  const tm=String(t).match(/^(?:(\d+)h)?(?:(\d+)m)?(\d+)s?$/);
-  if(tm)start=(+tm[1]||0)*3600+(+tm[2]||0)*60+(+tm[3]||0);
-  if(!(start>0&&start<=86400))start=0;
-  return`https://www.youtube-nocookie.com/embed/${id}?${start?`start=${start}&`:""}rel=0`;
+  // Timestamps: t=90 / t=90s / t=1m30s / t=1h2m3s / start=90.
+  // Short clips: end=125 / e=2m5s, or a t=120-125 / t=2m-2m5s range.
+  const parseTime=(value)=>{
+    const m=String(value||"").trim().match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+    if(!m||(!m[1]&&!m[2]&&!m[3]))return 0;
+    const seconds=(+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0);
+    return seconds<=86400?seconds:0;
+  };
+  let start=0,end=0;
+  const t=u.searchParams.get("t")||"";
+  if(t.includes("-")){
+    const [rangeStart,rangeEnd]=t.split("-",2);
+    start=parseTime(rangeStart);end=parseTime(rangeEnd);
+  }else start=parseTime(t||u.searchParams.get("start")||"");
+  const explicitEnd=u.searchParams.get("end")||u.searchParams.get("e")||"";
+  if(explicitEnd)end=parseTime(explicitEnd);
+  if(!(end>start))end=0;
+  const params=new URLSearchParams({autoplay:"0",rel:"0"});
+  if(start>0||end)params.set("start",String(start));
+  if(end)params.set("end",String(end));
+  return`https://www.youtube-nocookie.com/embed/${id}?${params.toString()}`;
 }
 function mediaHTML(url,kind,label){
   if(!url)return"";
