@@ -41,6 +41,18 @@ const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
 const STATIC_CONTENT_VERSION=123;
+// One-time owner migration: the owner's legacy doc predates the
+// v123 release and union-merging it produced duplicate categories
+// (same names, different ids), while a stale Firestore publish
+// (version 124, pre-v123 content) outranked static v123 for every
+// client. First owner load on/after v123 therefore REPLACES his
+// categories/questions with the exact static public content
+// (39 categories), stamps ownerExactContentVersion, and force-
+// publishes at version >=125 so the stale 124 can never win again.
+// After the stamp, owner edits/deletions behave normally and the
+// static release is never re-applied over them.
+const OWNER_EXACT_CONTENT_VERSION=123;
+const OWNER_PUBLISH_VERSION_FLOOR=125; // strictly greater than 124
 // Owner edits auto-publish to Firestore (version+1); clients load
 // static content.json first, then check the Firestore meta version
 // at most once per device per 6h and only fetch chunks if newer.
@@ -192,22 +204,55 @@ function contentHash(categories,questions){
   return s.length+":"+h.toString(36);
 }
 // Owner state lives in his own legacy doc, so the public overlay
-// was never applied to him: when a newer static release
-// (content.json) shipped categories his doc predated, everyone
-// saw them except the owner, and his stale doc could even be
-// auto-published back over the newer release. Fix: stamp the
-// content version the owner state is based on
-// (state.contentVersion); when public content is newer, union-
-// merge it in (public wins per id, owner-only categories/
-// questions are preserved) and stamp the new version. Once
-// stamped, owner edits/deletions are never resurrected by the
-// same release again.
+// was never applied to him. See OWNER_EXACT_CONTENT_VERSION above:
+// first migration is an exact replace from the STATIC release
+// only (a Firestore-sourced public copy may be the stale v124 and
+// must neither block nor pollute the migration). Everything else
+// in the owner state — profile, played/playedPrints, history,
+// settings and a still-valid current game — is preserved as-is.
+// Returns "migrated" for the exact replace, true for a later
+// union merge of a newer release, false for no change.
+function validCurrentGame(g,categories,questions){
+  if(!g||typeof g!=="object"||Array.isArray(g))return false;
+  if(!Array.isArray(g.cats)||!g.cats.length)return false;
+  if(!g.board||typeof g.board!=="object"||Array.isArray(g.board))return false;
+  if(!Array.isArray(g.teams)||g.teams.length!==2
+     ||g.teams.some(t=>!t||typeof t!=="object"))return false;
+  const catIds=new Set(categories.map(c=>c&&c.id));
+  const qIds=new Set(questions.map(q=>q&&q.id));
+  const trial=(g.trialQuestions&&typeof g.trialQuestions==="object")
+    ?g.trialQuestions:{};
+  return g.cats.every(id=>typeof id==="string"&&catIds.has(id)
+    &&Array.isArray(g.board[id])&&g.board[id].length>0
+    &&g.board[id].every(cell=>cell&&typeof cell.qid==="string"
+      &&(qIds.has(cell.qid)||!!trial[cell.qid])));
+}
 function mergePublicIntoOwner(state,pub){
   if(!state||!pub||!Array.isArray(pub.categories)
-     ||!Array.isArray(pub.questions))return false;
+     ||!Array.isArray(pub.questions)||!pub.categories.length
+     ||!pub.questions.length)return false;
   const pubVersion=Number(pub.version)||0;
+  const stamp=Number(state.ownerExactContentVersion)||0;
+  if(stamp<OWNER_EXACT_CONTENT_VERSION){
+    // Exact migration only from the static release at/after v123.
+    if(pub.source!=="static"||pubVersion<OWNER_EXACT_CONTENT_VERSION)
+      return false;
+    state.categories=clone(pub.categories);
+    state.questions=clone(pub.questions);
+    if(state.currentGame
+       &&!validCurrentGame(state.currentGame,state.categories,state.questions))
+      state.currentGame=null;
+    state.ownerExactContentVersion=pubVersion;
+    // Not the stale 124: until the force-publish lands (>=125)
+    // this state is based on the static release version.
+    state.contentVersion=pubVersion;
+    return "migrated";
+  }
+  // Already migrated: never re-apply the same/older static
+  // release over owner edits or deletions.
+  if(pubVersion<=stamp)return false;
   const ownVersion=Number(state.contentVersion)||0;
-  if(pubVersion&&ownVersion>=pubVersion)return false;
+  if(pubVersion<=ownVersion)return false;
   const before=contentHash(state.categories||[],state.questions||[]);
   const mergeById=(pubList,ownList)=>{
     const pubIds=new Set(pubList.map(x=>x&&x.id));
@@ -216,9 +261,16 @@ function mergePublicIntoOwner(state,pub){
   };
   state.categories=mergeById(pub.categories,state.categories);
   state.questions=mergeById(pub.questions,state.questions);
-  if(pubVersion)state.contentVersion=pubVersion;
-  return contentHash(state.categories,state.questions)!==before
-    ||ownVersion!==(Number(state.contentVersion)||0);
+  state.contentVersion=pubVersion;
+  return contentHash(state.categories,state.questions)!==before;
+}
+// True while the exact migration has not happened yet, or it has
+// happened but its >=125 publish has not landed yet.
+function ownerMigrationPending(state){
+  if(!state)return false;
+  if((Number(state.ownerExactContentVersion)||0)
+     <OWNER_EXACT_CONTENT_VERSION)return true;
+  return (Number(state.contentVersion)||0)<OWNER_PUBLISH_VERSION_FLOOR;
 }
 function readPublicCache(){
   try{const raw=localStorage.getItem(PUBLIC_KEY);if(!raw)return null;
@@ -245,6 +297,7 @@ const FirebaseAdapter={
   // questions of each non-owner/guest doc+cache, restored on every
   // write so rules contentFrozen always passes.
   _public:readPublicCache(),_publicMeta:null,_publicFetchedAt:0,
+  _staticPublic:null,_publishForce:false,
   _publicPromise:null,_frozen:{},_publishTimer:null,_publishing:null,
   _ownerCloudLoaded:false,_publicPendingApply:false,
 
@@ -274,6 +327,18 @@ const FirebaseAdapter={
   },
   _publicRef(){return this._sdk.fsMod.doc(this._db,PUBLIC_COLLECTION,PUBLIC_DOC);},
   _chunkRef(i){return this._sdk.fsMod.doc(this._db,PUBLIC_COLLECTION,"chunk_"+i);},
+  // Content source for owner sync: before the exact migration the
+  // static release wins even over a newer cached/Firestore copy
+  // (stale v124); after it, the normal public copy applies.
+  _ownerContentSource(state){
+    if(state&&(Number(state.ownerExactContentVersion)||0)
+       <OWNER_EXACT_CONTENT_VERSION){
+      if(this._staticPublic)return this._staticPublic;
+      if(this._public&&this._public.source==="static")return this._public;
+      return null; // wait for static; never migrate from Firestore
+    }
+    return this._public;
+  },
   // Read meta + all chunks, assembled. Returns null if unpublished,
   // throws/returns {invalid:true} on malformed content.
   // Meta doc only (1 read): version check without chunk reads.
@@ -356,6 +421,10 @@ const FirebaseAdapter={
                 version:Number(d.version)||STATIC_CONTENT_VERSION,
                 updatedAtMillis:d.updatedAtMillis||null,source:"static",
                 hash:contentHash(d.categories,d.questions)};
+              // Record the static release before any newer cached
+              // overlay replaces it: owner migration needs v123
+              // even when a stale Firestore v124 outranks it.
+              this._staticPublic=next;
               // Never downgrade a newer cached Firestore overlay.
               if(this._public&&(this._public.version||0)>next.version)
                 next=this._public;
@@ -439,9 +508,10 @@ const FirebaseAdapter={
   // after the game ends, or next load.
   async refreshPublicContent(force){
     const liveState=window.HabwahDB&&window.HabwahDB.state;
-    const ownerNeedsMerge=this.isOwner&&liveState&&this._public
-      &&(Number(this._public.version)||0)
-        >(Number(liveState.contentVersion)||0);
+    const ownerNeedsMerge=this.isOwner&&liveState
+      &&(ownerMigrationPending(liveState)
+        ||(this._public&&(Number(this._public.version)||0)
+          >(Number(liveState.contentVersion)||0)));
     if(!force&&!ownerNeedsMerge&&this._lastPublicFetch
        &&Date.now()-this._lastPublicFetch<600000)return false;
     this._lastPublicFetch=Date.now();
@@ -449,9 +519,10 @@ const FirebaseAdapter={
     const res=await this._fetchPublic(force);
     const after=this._public?this._public.hash:null;
     const state=window.HabwahDB&&window.HabwahDB.state;
-    const ownerStillNeedsMerge=this.isOwner&&state&&this._public
-      &&(Number(this._public.version)||0)
-        >(Number(state.contentVersion)||0);
+    const ownerStillNeedsMerge=this.isOwner&&state
+      &&(ownerMigrationPending(state)
+        ||(this._public&&(Number(this._public.version)||0)
+          >(Number(state.contentVersion)||0)));
     if(before===after&&!this._publicPendingApply
        &&!ownerStillNeedsMerge)return false;
     if(!state)return true;
@@ -464,9 +535,16 @@ const FirebaseAdapter={
       // (never a blind overlay replace — his admin edits stay),
       // then persist; save() only re-publishes if the merged
       // content still differs from public (owner-only extras).
-      if(mergePublicIntoOwner(state,this._public)){
+      const merged=mergePublicIntoOwner(state,this._ownerContentSource(state));
+      if(merged){
         this._emit({state,publicContentChanged:true});
         this.save(state).catch(()=>{});
+        if(merged==="migrated")this._schedulePublish(state,true);
+      }else if(ownerMigrationPending(state)
+               &&(Number(state.ownerExactContentVersion)||0)
+                 >=OWNER_EXACT_CONTENT_VERSION){
+        // Migrated earlier but the >=125 publish never landed.
+        this._schedulePublish(state,true);
       }
       return true;
     }
@@ -489,8 +567,8 @@ const FirebaseAdapter={
       // source only — Firestore-sourced public content is the
       // owner's own earlier publish and must not revert edits).
       try{await this._fetchPublic(false);}catch(e){}
-      if(this._public&&this._public.source==="static")
-        mergePublicIntoOwner(state,this._public);
+      if(this._staticPublic)
+        mergePublicIntoOwner(state,this._staticPublic);
       const categories=clone(state.categories||[]);
       const questions=clone(state.questions||[]);
       if(categories.length>200||questions.length>10000)
@@ -502,7 +580,7 @@ const FirebaseAdapter={
         const existing=await this._readPublic();
         if(existing&&!existing.invalid){
           version=existing.version;oldChunks=existing.chunks||0;
-          if(!force
+          if(version>=OWNER_PUBLISH_VERSION_FLOOR
              &&contentHash(existing.categories,existing.questions)===hash){
             if(version>(Number(state.contentVersion)||0))
               state.contentVersion=version;
@@ -531,7 +609,8 @@ const FirebaseAdapter={
       // static content and the owner's edit never reaches them
       // (Firestore versions historically lagged content.json).
       const newVersion=Math.max(version,STATIC_CONTENT_VERSION,
-        Number(state.contentVersion)||0)+1;
+        Number(state.contentVersion)||0,
+        OWNER_PUBLISH_VERSION_FLOOR-1)+1;
       const stamp={version:newVersion,
         updatedAt:this._sdk.fsMod.serverTimestamp(),
         updatedBy:this.user.uid};
@@ -562,12 +641,14 @@ const FirebaseAdapter={
       throw e;
     }finally{this._publishing=null;}
   },
-  _schedulePublish(state){
+  _schedulePublish(state,force){
     if(!this.isOwner)return;
+    if(force)this._publishForce=true;
     clearTimeout(this._publishTimer);
     this._publishTimer=setTimeout(()=>{
       const live=(window.HabwahDB&&window.HabwahDB.state)||state;
-      this.publishPublicContent(live,false)
+      const forcePublish=this._publishForce;this._publishForce=false;
+      this.publishPublicContent(live,forcePublish)
         .catch(e=>console.warn("Habwah publish for all failed:",e));
     },800);
   },
@@ -689,14 +770,17 @@ const FirebaseAdapter={
           // merged content still differs from public (owner-only
           // extras / first publish) — never republish a stale
           // doc over a newer release.
-          if(mergePublicIntoOwner(cloud,this._public)){
+          const merged=mergePublicIntoOwner(cloud,this._ownerContentSource(cloud));
+          if(merged){
             writeLocal(key,cloud);
             try{await this._push(cloud,user);}
             catch(e){console.warn("Habwah owner content merge sync:",e);}
           }
-          if(!this._public
+          if(merged==="migrated"||ownerMigrationPending(cloud)
+             ||!this._public
              ||this._public.hash!==contentHash(cloud.categories,cloud.questions))
-            this._schedulePublish(cloud);
+            this._schedulePublish(cloud,merged==="migrated"
+              ||ownerMigrationPending(cloud));
           return cloud;
         }
         await waitPublic();
@@ -735,15 +819,18 @@ const FirebaseAdapter={
       this.status=this.syncStatus==="local-only"?"local-only":"signed-in";
       if(isOwnerUser(user)){
         await waitPublic();
-        if(mergePublicIntoOwner(initial,this._public)){
+        const merged=mergePublicIntoOwner(initial,this._ownerContentSource(initial));
+        if(merged){
           writeLocal(key,initial);
           try{await this._push(initial,user);
             this._ownerCloudLoaded=true;}
           catch(e){console.warn("Habwah owner content merge sync:",e);}
         }
-        if(this._ownerCloudLoaded&&(!this._public
+        if(this._ownerCloudLoaded&&(merged==="migrated"
+           ||ownerMigrationPending(initial)||!this._public
            ||this._public.hash!==contentHash(initial.categories,initial.questions)))
-          this._schedulePublish(initial);
+          this._schedulePublish(initial,merged==="migrated"
+            ||ownerMigrationPending(initial));
         return initial;
       }
       await waitPublic();
@@ -767,7 +854,7 @@ const FirebaseAdapter={
         // Merge newer public content into the cached owner state
         // so new categories show even offline; the fallback is
         // still never auto-published (may be stale).
-        mergePublicIntoOwner(fallback,this._public);
+        mergePublicIntoOwner(fallback,this._ownerContentSource(fallback));
         writeLocal(key,fallback);
         return fallback;
       }
@@ -842,17 +929,22 @@ const FirebaseAdapter={
         // Owner content edits reach everyone automatically.
         if(isOwnerUser(user)){
           this._ownerCloudLoaded=true;
-          if(!this._public||this._public.hash
+          if(ownerMigrationPending(state)||!this._public||this._public.hash
              !==contentHash(state.categories,state.questions))
-            this._schedulePublish(state);
+            this._schedulePublish(state,ownerMigrationPending(state));
         }
         if(this._publicPendingApply
            &&(!state.currentGame||state.currentGame.finished)){
           this._publicPendingApply=false;
           if(isOwnerUser(user)){
-            if(mergePublicIntoOwner(state,this._public)){
+            const merged=mergePublicIntoOwner(state,this._ownerContentSource(state));
+            if(merged){
               writeLocal(key,state);
               this._emit({state,publicContentChanged:true});
+              if(merged==="migrated"){
+                this._schedulePublish(state,true);
+                this.save(state).catch(()=>{});
+              }
             }
           }else{
             this._applyOverlay(state,user);
