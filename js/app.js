@@ -719,7 +719,7 @@ function renderHome(){
     <div class="sj-confetti" aria-hidden="true">${Array.from({length:26},(_,i)=>
       `<i style="inset-inline-start:${(i*37)%100}%;top:${(i*53)%88}%;transform:rotate(${(i*29)%70-35}deg)"></i>`).join("")}</div>
     <img class="sj-hero-logo" src="assets/logo-white.png" alt="حبوة">
-    <h1 class="sj-slogan">السؤال علينا… والجواب عليكم</h1>
+    <h1 class="sj-slogan">هنا تُولد هيبة الأبطال</h1>
     <p class="sj-hero-sub">٦ فئات، ٣٦ سؤال، ومعاهم ٣ وسائل مساعدة</p>
     ${trialNoticeHTML()}
     ${activationOn&&isOwner()?`<div class="balance-card"><span>رصيد الألعاب الجديدة</span><strong>${balance()??"—"}</strong><button id="actOpen">كود التفعيل</button></div>`:""}
@@ -735,8 +735,10 @@ function renderHome(){
     <p>لعبة مسابقات جماعية لفريقين، فيها فئات كثيرة وأسئلة متنوعة تناسب الكبار والطلاب والصغار.
     اختاروا فئاتكم، تنافسوا على ٣٦ سؤال، واستخدموا وسائل المساعدة بذكاء عشان تفوزون.</p>
     <div class="sj-video-frame">
-      <button class="sj-video-play" id="videoPlay" aria-label="شرح اللعبة">▶</button>
-      <span>شرح لعبة حبوة</span>
+      <video class="sj-video" controls preload="metadata" playsinline
+        poster="https://habwah.pages.dev/assets/how-to-play-poster.jpg"
+        src="https://habwah.pages.dev/assets/how-to-play.mp4"
+        aria-label="فيديو شرح لعبة حبوة"></video>
     </div>
     <button class="sj-btn-red sj-btn-wide" id="buyPlay">${(!isOwner()&&trialLeft()<=0&&!(balance()>0))?"اشتر باقة والعب":(!isOwner()&&trialLeft()>0?"إنشاء لعبة — تجريبية مجانية":"إنشاء لعبة")}</button>
   </section>
@@ -817,15 +819,6 @@ function renderHome(){
   $("#buyPlay").onclick=()=>create();
   $("#closingCreate").onclick=create;
   $("#giftPlayBtn").onclick=()=>openPackages(true);
-  $("#videoPlay").onclick=()=>{
-    openModal(`<h2>شرح لعبة حبوة</h2>
-      <p class="muted">٦ فئات و٣٦ سؤال لفريقين، وكل فريق يختار ٣ وسائل مساعدة.
-      الفريق صاحب الدور يختار أي سؤال من اللوحة، وعنده ٦٠ ثانية للإجابة،
-      وإذا ما جاوب يقدر الخصم يسرق الإجابة خلال ١٠ ثواني.</p>
-      <div class="row" style="justify-content:center">
-      <button class="btn-primary" id="videoCreate">إنشاء لعبة</button>
-      <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
-    $("#videoCreate").onclick=()=>{closeModal();create();};};
   $("#explainPrev").onclick=()=>{homeCatIdx=(homeCatIdx-1+HOME_EXPLAIN.length)%HOME_EXPLAIN.length;renderHome();
     document.querySelector(".sj-explain").scrollIntoView();};
   $("#explainNext").onclick=()=>{homeCatIdx=(homeCatIdx+1)%HOME_EXPLAIN.length;renderHome();
