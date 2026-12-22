@@ -332,8 +332,8 @@ function initTheme(){
     applyTheme(next);};
 }
 function mediaField(name,label,kind){
-  return`<label>${label}<span class="upload-row"><input name="${name}" dir="ltr" placeholder="رابط أو ارفع من الجهاز">
-  <button type="button" class="upload-btn" data-upload="${name}" data-kind="${kind}">⬆️ رفع</button></span></label>`;
+  return`<label>${label}<span class="upload-row"><input name="${name}" dir="ltr" placeholder="${kind==="video"?"رابط يوتيوب أو MP4 — أو ارفع من الجهاز":"رابط أو ارفع من الجهاز"}">
+  <button type="button" class="upload-btn" data-upload="${name}" data-kind="${kind}">⬆️ رفع</button></span>${kind==="video"?`<span class="muted">يقبل رابط يوتيوب (watch / youtu.be / shorts) مع وقت البدء t=، أو رابط MP4/WebM مباشر</span>`:""}</label>`;
 }
 function bindUploads(root){
   $$("[data-upload]",root||document).forEach(btn=>btn.onclick=()=>{
@@ -373,9 +373,35 @@ async function save(){
 }
 const catById=(id)=>S.categories.find(c=>c.id===id);
 const qsOf=(catId)=>S.questions.filter(q=>q.categoryId===catId);
+// YouTube page URLs (watch / youtu.be / shorts / embed) can't play in
+// a <video> tag — convert to a privacy-enhanced embed iframe. The
+// iframe src is CONSTRUCTED here from a validated 11-char video id
+// only, so no arbitrary iframe/URL injection is possible.
+function youtubeEmbedURL(url){
+  const v=safeURL(url);if(!v)return"";
+  let u;try{u=new URL(v);}catch(e){return"";}
+  const host=u.hostname.toLowerCase().replace(/^(www\.|m\.)/,"");
+  let id="";
+  if(host==="youtu.be")id=u.pathname.split("/").filter(Boolean)[0]||"";
+  else if(host==="youtube.com"||host==="youtube-nocookie.com"){
+    if(u.pathname==="/watch")id=u.searchParams.get("v")||"";
+    else{const m=u.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/);if(m)id=m[1];}
+  }else return"";
+  if(!/^[A-Za-z0-9_-]{11}$/.test(id))return"";
+  // Timestamp: t=90 / t=90s / t=1m30s / t=1h2m3s / start=90
+  let start=0;const t=u.searchParams.get("t")||u.searchParams.get("start")||"";
+  const tm=String(t).match(/^(?:(\d+)h)?(?:(\d+)m)?(\d+)s?$/);
+  if(tm)start=(+tm[1]||0)*3600+(+tm[2]||0)*60+(+tm[3]||0);
+  if(!(start>0&&start<=86400))start=0;
+  return`https://www.youtube-nocookie.com/embed/${id}?${start?`start=${start}&`:""}rel=0`;
+}
 function mediaHTML(url,kind,label){
   if(!url)return"";
-  if(kind==="video")return`<video class="media" controls src="${esc(safeURL(url))}" aria-label="${label}"></video>`;
+  if(kind==="video"){
+    const yt=youtubeEmbedURL(url);
+    if(yt)return`<iframe class="media yt-frame" src="${esc(yt)}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    const src=safeURL(url);if(!src)return"";
+    return`<video class="media" controls src="${esc(src)}" aria-label="${label}"></video>`;}
   if(kind==="audio")return`<audio controls src="${esc(safeURL(url))}" aria-label="${label}" style="display:block;margin:.8rem auto"></audio>`;
   return`<img class="media" src="${esc(safeURL(url))}" alt="${label}" loading="lazy">`;
 }
