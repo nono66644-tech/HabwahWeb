@@ -448,7 +448,7 @@ document.addEventListener("click",e=>{
       box.innerHTML=ytClipThumbHTML(id,+start,+end,label,true);
   },((+end)-(+start)+1)*1000);
 });
-function mediaHTML(url,kind,label){
+function mediaHTML(url,kind,label,cls){
   if(!url)return"";
   if(kind==="video"){
     const yt=youtubeClip(url);
@@ -457,9 +457,9 @@ function mediaHTML(url,kind,label){
     const src=safeURL(url);if(!src)return"";
     return`<video class="media" controls src="${esc(src)}" aria-label="${label}"></video>`;}
   if(kind==="audio")return`<audio controls src="${esc(safeURL(url))}" aria-label="${label}" style="display:block;margin:.8rem auto"></audio>`;
-  return`<img class="media" src="${esc(safeURL(url))}" alt="${label}" loading="lazy">`;
+  return`<img class="media ${cls||""}" src="${esc(safeURL(url))}" alt="${label}" loading="lazy">`;
 }
-function qMedia(q,prefix){return mediaHTML(q[prefix+"Image"],"image","صورة")+mediaHTML(q[prefix+"Video"],"video","فيديو")+mediaHTML(q[prefix+"Audio"],"audio","صوت");}
+function qMedia(q,prefix){return mediaHTML(q[prefix+"Image"],"image","صورة",(prefix==="q"&&q.type==="ai")?"ai-stylized":"")+mediaHTML(q[prefix+"Video"],"video","فيديو")+mediaHTML(q[prefix+"Audio"],"audio","صوت");}
 
 // ── QR reveal (ولا كلمة) ─────────────────────────────────────────
 // ولا كلمة: الصورة/الاسم سرّيان — لا يظهران على شاشة السؤال أبداً،
