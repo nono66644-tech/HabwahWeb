@@ -541,43 +541,78 @@ function renderReveal(params){
 }
 
 
+const LISTA_VALUES=[100,200,300,400,500,600,700,800,-200,-300];
+function listaValLabel(i){return Math.abs(LISTA_VALUES[i])+(LISTA_VALUES[i]>0?"+":"-");}
+const LISTA_ORDER=[0,4,1,5,2,6,3,7,8,9];
 function renderJudge(roomId){
   document.body.classList.add("game-mode");
-  app.innerHTML=`<section class="reveal judge"><h1>⚖️ حكم اللستة</h1>
-    <p class="muted" id="judgeStatus">جاري الاتصال بالمضيف…</p><div id="judgeBody"></div></section>`;
-  let room=null;
+  app.innerHTML=`<section class="lista-judge-screen"><div class="lj-frame">
+    <p class="lj-status" id="judgeStatus">جاري الاتصال بالمضيف…</p><div id="judgeBody"></div>
+  </div></section>`;
+  let room=null,tick=null;
+  const teamBlock=(i)=>{
+    const turn=room.turn===i,eye=`<span class="lj-eye ${turn?"on":""}" aria-hidden="true">👁</span>`;
+    const plus=`<button type="button" class="lj-adj" data-judge-adj="${i}:100" aria-label="زيادة نقاط ${esc(room.teams[i])}">+</button>`;
+    const minus=`<button type="button" class="lj-adj" data-judge-adj="${i}:-100" aria-label="إنقاص نقاط ${esc(room.teams[i])}">−</button>`;
+    const score=`<strong class="lj-score">${room.scores[i]}</strong>`;
+    return `<div class="lj-team ${turn?"turn":""}">
+      <div class="lj-team-name">${esc(room.teams[i])}</div>
+      <div class="lj-score-row">${i===0?eye+plus+score+minus:plus+score+minus+eye}</div></div>`;};
   HabwahDB.listenListaRoom(roomId,async(r,err)=>{
     if(err||!r){$("#judgeStatus").textContent="تعذّر الاتصال — تأكد من الرابط والإنترنت";return;}
     room=r;
     if(!room.judgeConnected)try{await HabwahDB.updateListaRoom(roomId,{judgeConnected:true});}catch(e){}
     const revealed={};(room.revealed||[]).forEach(x=>revealed[x.i]=x);
-    $("#judgeStatus").textContent=room.phase==="waiting"?"✅ متصل كحكم — بانتظار بدء المضيف"
-      :room.phase==="ended"?"انتهى السؤال":"دور: "+room.teams[room.turn];
+    const allShown=(room.items||[]).every((_,i)=>revealed[i]);
+    $("#judgeStatus").innerHTML=`<span class="lj-dot"></span>`+(room.phase==="waiting"
+      ?"متصل كحكم — بانتظار بدء المضيف":room.phase==="ended"?"انتهى السؤال":"متصل كحكم");
     $("#judgeBody").innerHTML=`
-      <p class="qtext">${esc(room.text)}</p>
-      <p class="muted">${room.teams.map((n,i)=>esc(n)+": "+room.scores[i]).join(" · ")}</p>
-      <div class="lista-judge">${room.items.map((it,i)=>`
-        <button data-judge-reveal="${i}" class="${i>=8?"neg":""} ${revealed[i]?"on":""}"
+      <div class="lj-top">${teamBlock(0)}
+        <div class="lj-timer-wrap">
+          <div class="lj-timer"><button type="button" id="judgeTimerReset" aria-label="إعادة مؤقّت الدور">↺</button>
+            <span id="judgeTimer">00:30</span><span aria-hidden="true">⏸</span></div>
+          <div class="lj-elapsed" id="judgeElapsed">00:00</div>
+          <button type="button" class="lj-wrong" id="judgeWrong" ${room.phase!=="playing"?"disabled":""}>
+            <span aria-hidden="true">⇄</span> الإجابة خاطئة وانتقال الدور</button>
+        </div>${teamBlock(1)}
+      </div>
+      <p class="lj-question">${esc(room.text)}</p>
+      <div class="lj-answers">${LISTA_ORDER.map(i=>{const it=room.items[i];if(it===undefined)return"";
+        return `<button type="button" data-judge-reveal="${i}"
+          class="lj-answer ${i>=8?"neg":""} ${revealed[i]?"on":""}"
           ${revealed[i]||room.phase!=="playing"?"disabled":""}>
-          ${i+1}. ${esc(it)} <b>${LISTA_VALUES[i]>0?"+":""}${LISTA_VALUES[i]}</b></button>`).join("")}</div>
-      <div class="row" style="justify-content:center;margin-top:1rem">
-        <button class="btn-teal" id="judgeWrong" ${room.phase!=="playing"?"disabled":""}>الإجابة خاطئة وانتقال الدور</button>
-        <button id="judgeRevealAll" ${room.phase!=="playing"?"disabled":""}>إظهار كل الإجابات</button>
-        <button class="btn-ready" id="judgeEnd" ${room.phase!=="playing"?"disabled":""}>إنهاء السؤال</button>
+          <span class="lj-num">${i+1}</span><span class="lj-name">${esc(it)}</span>
+          <span class="lj-val">${listaValLabel(i)}</span></button>`;}).join("")}</div>
+      <div class="lj-foot">
+        <button type="button" class="lj-all" id="judgeRevealAll" ${room.phase!=="playing"||allShown?"disabled":""}>إظهار كل الإجابات</button>
+        <button type="button" class="lj-end" id="judgeEnd" ${room.phase!=="playing"||!allShown?"disabled":""}>انهاء السؤال</button>
       </div>`;
+    const paintTimer=()=>{
+      const t=$("#judgeTimer"),e=$("#judgeElapsed");if(!t||!room)return;
+      const left=room.phase==="playing"&&room.deadline
+        ?Math.max(0,Math.ceil((room.deadline-Date.now())/1000)):30;
+      t.textContent=fmt(left);
+      if(e)e.textContent=fmt(room.startedAt?Math.max(0,Math.floor((Date.now()-room.startedAt)/1000)):0);};
+    paintTimer();clearInterval(tick);tick=setInterval(paintTimer,500);
     const save=async(patch)=>{try{await HabwahDB.updateListaRoom(roomId,patch);}
       catch(e){toast("تعذّر الإرسال — حاول مرة ثانية");}};
     $$("[data-judge-reveal]").forEach(b=>b.onclick=()=>{
       const i=+b.dataset.judgeReveal;
       const scores=room.scores.slice();scores[room.turn]+=LISTA_VALUES[i];
-      save({revealed:[...(room.revealed||[]),{i,team:room.turn}],scores});});
+      // الجواب الصح (أي خانة مكشوفة) ينقل الدور للفريق الثاني ويصفّر مؤقّته
+      save({revealed:[...(room.revealed||[]),{i,team:room.turn}],scores,
+        turn:1-room.turn,deadline:Date.now()+30000});});
+    $$("[data-judge-adj]").forEach(b=>b.onclick=()=>{
+      const[i,d]=b.dataset.judgeAdj.split(":").map(Number);
+      const scores=room.scores.slice();scores[i]+=d;save({scores});});
     const wrong=$("#judgeWrong");if(wrong)wrong.onclick=()=>
       save({turn:1-room.turn,deadline:Date.now()+30000});
+    const reset=$("#judgeTimerReset");if(reset)reset.onclick=()=>{
+      if(room.phase==="playing")save({deadline:Date.now()+30000});};
     const all=$("#judgeRevealAll");if(all)all.onclick=()=>{
-      const scores=room.scores.slice();const rev=[...(room.revealed||[])];
-      room.items.forEach((_,i)=>{if(!revealed[i]){rev.push({i,team:room.turn});
-        scores[room.turn]+=LISTA_VALUES[i];}});
-      save({revealed:rev,scores});};
+      const rev=[...(room.revealed||[])];
+      room.items.forEach((_,i)=>{if(!revealed[i])rev.push({i,team:room.turn,shown:true});});
+      save({revealed:rev});};
     const end=$("#judgeEnd");if(end)end.onclick=()=>save({phase:"ended"});
   }).catch(()=>{$("#judgeStatus").textContent="تعذّر الاتصال بالسحابة";});
 }
@@ -1151,14 +1186,14 @@ function startCountdown(total,denom){
     if(qState.remaining<=0){stopTimer();toast("⏰ انتهى الوقت!");}},1000)};
 }
 
-const LISTA_VALUES=[100,200,300,400,500,600,700,800,-200,-300];
 function listaSlotsHTML(q,revealed){
-  return `<div class="lista-slots">${(q.items||[]).slice(0,10).map((it,i)=>{
-    const r=revealed&&revealed[i];
-    return `<div class="lista-slot ${i>=8?"neg":""} ${r?"on team"+r.team:""}">
-      <span class="lista-slot-num">${i+1}</span>
-      <span class="lista-slot-name">${r?esc(it):"؟؟؟"}</span>
-      <span class="lista-slot-val">${LISTA_VALUES[i]>0?"+":""}${LISTA_VALUES[i]}</span></div>`;}).join("")}</div>`;
+  const items=(q.items||[]).slice(0,10);
+  return `<div class="lj-answers lista-host-slots">${LISTA_ORDER.map(i=>{
+    if(items[i]===undefined)return"";const r=revealed&&revealed[i];
+    return `<div class="lj-answer ${i>=8?"neg":""} ${r?"on team"+r.team:""}">
+      <span class="lj-num">${i+1}</span>
+      <span class="lj-name">${r?esc(items[i]):"؟؟؟"}</span>
+      <span class="lj-val">${listaValLabel(i)}</span></div>`;}).join("")}</div>`;
 }
 function judgeURL(roomId){return location.href.split("#")[0].split("?")[0]+"?judge="+roomId;}
 function judgeQR(roomId,size){
@@ -1178,11 +1213,10 @@ async function ensureListaRoom(q){
       if(err||!room||!qState||qState.listaRoom!==id)return;
       qState.judgeConnected=!!room.judgeConnected;
       qState.listaPhase=room.phase;qState.deadline=room.deadline||0;
-      (room.revealed||[]).forEach(r=>{
-        qState.revealed[r.i]=r;
-        if(!qState.applied[r.i]){qState.applied[r.i]=1;
-          game.teams[r.team].score+=LISTA_VALUES[r.i];persistGame();}
-      });
+      (room.revealed||[]).forEach(r=>{qState.revealed[r.i]=r;});
+      if(Array.isArray(room.scores)&&room.scores.length===2){
+        game.teams[0].score=room.scores[0];game.teams[1].score=room.scores[1];persistGame();}
+      if(room.startedAt)qState.listaStartedAt=room.startedAt;
       if(room.phase==="playing"){
         qState.started=true;
         if(typeof room.turn==="number"&&room.turn!==game.turn){
@@ -1199,7 +1233,9 @@ async function ensureListaRoom(q){
 function listaManualReveal(q,i){
   if(qState.revealed[i])return;
   qState.revealed[i]={i,team:game.turn};
-  game.teams[game.turn].score+=LISTA_VALUES[i];persistGame();renderQuestion();
+  game.teams[game.turn].score+=LISTA_VALUES[i];
+  game.turn=1-game.turn;qState.remaining=30;qState.deadline=0;
+  persistGame();renderQuestion();
 }
 
 function startListaTimer(q){
@@ -1210,6 +1246,8 @@ function startListaTimer(q){
     else qState.remaining=Math.max(0,qState.remaining-1);
     timer.sec=qState.remaining;
     const tp=$("#timer");if(tp)tp.textContent=fmt(qState.remaining);
+    const el=$("#listaElapsed");
+    if(el&&qState.listaStartedAt)el.textContent=fmt(Math.max(0,Math.floor((Date.now()-qState.listaStartedAt)/1000)));
     if(qState.remaining<=0&&qState.listaPhase==="playing"){
       game.turn=1-game.turn;qState.deadline=Date.now()+30000;qState.remaining=30;
       persistGame();toast("⏰ انتهى الوقت — الدور: "+game.teams[game.turn].name);
@@ -1366,12 +1404,119 @@ function openVarReport(q,c){
       note:($("#varNote").value||"").trim()});
     await save();closeModal();toast("تم إرسال بلاغ VAR ✓ يوصل لمالك حبوة");};
 }
+// ── اللستة: شاشة المضيف (باركود الحكم + التعليمات، ثم الخانات) ──
+function renderListaQuestion(q,c){
+  if(!qState.started)ensureListaRoom(q);
+  const teamBar=(i)=>{
+    const t=game.teams[i],turn=game.turn===i;
+    const eye=`<span class="lh-eye ${turn?"on":""}" aria-hidden="true">👁</span>`;
+    const name=`<span class="lh-team-name">${esc(t.name)}</span>`;
+    const score=`<span class="lh-score">${t.score}</span>`;
+    return `<div class="lh-team ${turn?"turn":""}">${i===0?eye+name+score:score+name+eye}</div>`;};
+  const elapsed=qState.listaStartedAt
+    ?fmt(Math.max(0,Math.floor((Date.now()-qState.listaStartedAt)/1000))):"00:00";
+  const intro=`
+    <div class="lh-intro">
+      <ol class="lh-steps">
+        <li><span>1</span>اختر شخص محايد (حكم) لتصوير الباركود</li>
+        <li><span>2</span>يمكنكم اختيار شخص من الفريقين لا يشارك بالجواب</li>
+        <li><span>3</span>هذا الشخص الذي سيقوم باختيار الجواب وإظهاره في اللعبة</li>
+        <li><span>4</span>بعد تصوير الباركود اضغط ابدأ</li>
+      </ol>
+      <div class="lh-qr-col">
+        <div class="lh-qr-circle">${qState.listaRoom
+          ?`<img src="${judgeQR(qState.listaRoom,340)}" alt="باركود الحكم">`
+          :`<p class="lh-qr-wait">${esc(qState.listaError||"جاري إنشاء غرفة الحكم…")}</p>`}</div>
+        <span class="lh-q-pill">السؤال</span>
+        <p class="lh-life-note">يوجد وسيلة مساعدة إظهار حرف يمكن<br>للفريق صاحب السؤال استخدامها</p>
+        <button type="button" class="lh-letter" id="listaLetter" ${qState.listaHint?"disabled":""}>🚫 اكشف حرف</button>
+        ${qState.listaHint?`<p class="lh-hint">${esc(qState.listaHint)}</p>`:""}
+        <p class="lh-judge-state">${qState.judgeConnected?"🟢 الحكم متصل":"⏳ بانتظار مسح الحكم للباركود…"}</p>
+      </div>
+    </div>
+    <button type="button" class="lh-start" id="listaStart" ${qState.judgeConnected?"":"disabled"}>ابدأ</button>
+    <button type="button" class="lh-manual-link" id="listaManual">اللعب يدوياً بدون حكم</button>`;
+  const playing=`
+    <p class="lj-question lh-question">${esc(q.text)}</p>
+    ${listaSlotsHTML(q,qState.revealed)}
+    ${qState.listaRoom?"":`<div class="lj-answers lh-manual-grid">${LISTA_ORDER.map(i=>{
+      const it=(q.items||[])[i];if(it===undefined)return"";
+      return `<button type="button" data-lista-reveal="${i}" ${qState.revealed[i]?"disabled":""}
+        class="lj-answer ${i>=8?"neg":""} ${qState.revealed[i]?"on":""}">
+        <span class="lj-num">${i+1}</span><span class="lj-name">${esc(it)}</span>
+        <span class="lj-val">${listaValLabel(i)}</span></button>`;}).join("")}</div>
+      <button type="button" class="lj-wrong lh-wrong" id="listaWrong">⇄ الإجابة خاطئة وانتقال الدور</button>`}
+    <div class="lh-play-foot">
+      <button type="button" class="lh-letter" id="listaLetter" ${qState.listaHint?"disabled":""}>🚫 اكشف حرف</button>
+      ${qState.listaHint?`<span class="lh-hint">${esc(qState.listaHint)}</span>`:""}
+      <span class="lh-judge-state">${qState.listaRoom?(qState.judgeConnected?"🟢 الحكم متصل":"⏳ الحكم غير متصل"):"وضع يدوي"}</span>
+      <button type="button" class="lh-answer-btn" id="showAnswer">الإجابة</button>
+    </div>`;
+  app.innerHTML=`<div class="lista-host-page">
+    <header class="lh-top">
+      <div class="lh-top-start">
+        <img class="sj2-logo" src="assets/logo-orange.png" alt="حبوة">
+        <span class="lh-judge-pill"><span class="lj-dot ${qState.judgeConnected?"":"off"}"></span>باركود الحكم <span aria-hidden="true">▦</span></span>
+      </div>
+      <div class="sj2-game-name">${esc(game.name||"حبوة")}</div>
+      ${gameTopControls()}
+    </header>
+    <div class="lh-scores">${teamBar(0)}
+      <div class="lh-timer-wrap">
+        <div class="lj-timer lh-timer"><button type="button" id="timerToggle" aria-label="إيقاف/استئناف المؤقّت">${timer.running?"⏸":"▶"}</button>
+          <span id="timer" role="timer">${fmt(qState.started?qState.remaining:30)}</span></div>
+        <div class="lj-elapsed" id="listaElapsed">${elapsed}</div>
+      </div>${teamBar(1)}
+    </div>
+    <section class="lh-frame" aria-label="اللستة">
+      <span class="lh-cat-pill">${esc(c.name)}</span>
+      ${qState.started?playing:intro}
+    </section>
+  </div>`;
+  bindGameTopControls(()=>{qState=null;stopTimer();
+    if(histDepth>0)history.back();else nav("board");});
+  const toggle=$("#timerToggle");
+  if(toggle)toggle.onclick=async()=>{
+    if(!qState.started)return;
+    timer.running=!timer.running;toggle.textContent=timer.running?"⏸":"▶";
+    if(timer.running){qState.deadline=Date.now()+qState.remaining*1000;
+      if(qState.listaRoom)try{await HabwahDB.updateListaRoom(qState.listaRoom,{deadline:qState.deadline});}catch(e){}}
+  };
+  const letter=$("#listaLetter");
+  if(letter)letter.onclick=()=>{
+    const i=(q.items||[]).slice(0,8).findIndex((_,j)=>!qState.revealed[j]);
+    if(i<0)return;
+    const first=String(q.items[i]).replace(/^(ال)/,"").trim()[0]||"";
+    qState.listaHint="إجابة تبدأ بحرف: "+first;renderQuestion();};
+  const start=$("#listaStart");
+  if(start)start.onclick=async()=>{
+    qState.started=true;qState.listaPhase="playing";
+    qState.listaStartedAt=Date.now();
+    qState.deadline=Date.now()+30000;qState.remaining=30;
+    if(qState.listaRoom)try{await HabwahDB.updateListaRoom(qState.listaRoom,
+      {phase:"playing",turn:game.turn,deadline:qState.deadline,
+       startedAt:qState.listaStartedAt,scores:game.teams.map(t=>t.score)});}catch(e){}
+    renderQuestion();startListaTimer(q);};
+  const manual=$("#listaManual");
+  if(manual)manual.onclick=()=>{
+    qState.listaRoom=null;qState.started=true;qState.listaPhase="playing";
+    qState.listaStartedAt=Date.now();qState.deadline=0;qState.remaining=30;
+    renderQuestion();startListaTimer(q);};
+  $$("[data-lista-reveal]").forEach(b=>b.onclick=()=>listaManualReveal(q,+b.dataset.listaReveal));
+  const wrong=$("#listaWrong");
+  if(wrong)wrong.onclick=()=>{
+    game.turn=1-game.turn;qState.remaining=30;qState.deadline=0;
+    persistGame();renderQuestion();};
+  const ans=$("#showAnswer");if(ans)ans.onclick=()=>nav("answer");
+  if(qState.started&&!timer.id)startListaTimer(q);
+}
 function renderQuestion(){
   if(!game||!current){nav("board");return;}
   const q=qById(current.qid);if(!q){toast("السؤال محذوف");nav("board");return;}
   const c=catById(current.catId),opp=game.teams[1-game.turn],cur=game.teams[game.turn];
   initQState(q,c);
   const t=qState.type,wala=t==="wala";
+  if(t==="lista"){renderListaQuestion(q,c);return;}
   const showValue=t==="blur"?qState.value:current.points;
   const countdown=(wala&&qState.phase==="playing")||(t==="lista"&&qState.started);
   const timerText=countdown?fmt(qState.remaining)
