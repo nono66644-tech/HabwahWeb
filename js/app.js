@@ -93,11 +93,25 @@ function catArt(c,cls,light){
   const pal=(c&&CAT_ART[c.id])||["#4b2bb3","#24165c"];
   return `<span class="cat-art ${cls||""}" style="background:radial-gradient(circle at 78% 18%,#ffffff3d,transparent 42%),linear-gradient(145deg,${pal[0]},${pal[1]})" aria-hidden="true"><i>${esc(c?c.icon||"❓":"❓")}</i></span>`;
 }
-// Fullscreen toggle (game + setup)
+// Fullscreen toggle (game + setup). In the Android app this drives
+// native immersive mode (status + navigation bars hidden); on the web
+// it uses the Fullscreen API.
+let immersiveOn=false;
+function setImmersive(on){
+  immersiveOn=!!on;
+  try{
+    if(window.HabwahAndroid&&window.HabwahAndroid.setImmersive)
+      window.HabwahAndroid.setImmersive(immersiveOn);
+  }catch(e){}
+  syncFsButtons();
+}
 function fsBtn(compact){return compact
   ?`<button type="button" class="fs-btn fs-compact" data-fs data-fs-compact="1" aria-label="ملء الشاشة" title="ملء الشاشة">⛶</button>`
   :`<button type="button" class="fs-btn" data-fs aria-label="ملء الشاشة">⛶ ملء الشاشة</button>`;}
 async function toggleFullscreen(){
+  if(window.HabwahAndroid&&window.HabwahAndroid.setImmersive){
+    setImmersive(!immersiveOn);return;
+  }
   try{
     if(document.fullscreenElement)await document.exitFullscreen();
     else await document.documentElement.requestFullscreen();
@@ -105,7 +119,7 @@ async function toggleFullscreen(){
   syncFsButtons();
 }
 function syncFsButtons(){
-  const on=!!document.fullscreenElement;
+  const on=immersiveOn||!!document.fullscreenElement;
   $$("[data-fs]").forEach(b=>{const compact=b.dataset.fsCompact;
     b.textContent=compact?"⛶":(on?"⛶ خروج من ملء الشاشة":"⛶ ملء الشاشة");
     b.setAttribute("aria-label",on?"خروج من ملء الشاشة":"ملء الشاشة");
@@ -636,6 +650,9 @@ function nav(v,opts){
   const prev=view;view=v;stopTimer();
   document.body.classList.toggle("game-mode",["board","question","answer","winner"].includes(v));
   document.body.classList.toggle("q-mode",["question","answer"].includes(v));
+  // Board/question/answer/winner run truly fullscreen in the app:
+  // native immersive hides status + navigation bars so nothing clips.
+  setImmersive(["board","question","answer","winner"].includes(v));
   ({home:renderHome,setup:renderSetup,board:renderBoard,question:renderQuestion,
     answer:renderAnswer,winner:renderWinner,admin:renderAdmin,history:renderHistory,
     account:renderAccount,auth:renderAuthPage,terms:()=>renderLegal("terms"),
@@ -2379,7 +2396,9 @@ function bindPasswordTools(root){
 function renderAuthPage(){
   ensureState();
   const signup=authState.mode==="signup";
-  const needTerms=signup||!termsAcceptedLocal();
+  // Terms checkbox only for email signup. Google sign-in is one tap:
+  // continuing implies acceptance (linked note under the button).
+  const needTerms=signup;
   app.innerHTML=`<div class="auth-page">
   <div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button></div>
   <section class="auth-card">
@@ -2396,6 +2415,9 @@ function renderAuthPage(){
     ${authState.msg?`<p class="auth-msg" role="status">${esc(authState.msg)}</p>`:""}
     <button type="button" id="googleAuthBtn" class="google-btn">
       <span class="google-g" aria-hidden="true">G</span> ${signup?"إنشاء حساب بـ Google":"تسجيل الدخول بـ Google"}</button>
+    <p class="muted google-terms-note">بالمتابعة عبر Google أنت توافق على
+      <button type="button" class="link-btn" data-nav="terms">الشروط والأحكام</button>
+      و<button type="button" class="link-btn" data-nav="privacy">سياسة الخصوصية</button></p>
     <div class="auth-divider"><span>أو بالبريد الإلكتروني</span></div>
     <form id="authForm" class="auth-form" novalidate>
       ${signup?`<label>الاسم<input name="name" value="${esc(authState.name)}"
@@ -2454,11 +2476,10 @@ function renderAuthPage(){
   if(tc)tc.onchange=()=>{authState.terms=tc.checked;};
   $("#googleAuthBtn").onclick=async e=>{
     syncForm();
-    if(!termsOk())return fail("لازم توافق على الشروط والأحكام وسياسة الخصوصية أولاً");
     e.target.disabled=true;
     try{
-      await HabwahDB.signIn(needTerms?termsExtra():null);
-      if(needTerms)await recordTermsAcceptance();
+      await HabwahDB.signIn(termsExtra());
+      await recordTermsAcceptance();
       toast("تم تسجيل الدخول والمزامنة ☁️");
       renderAuth();nav("home");
     }catch(err){fail(authErrorArabic(err));e.target.disabled=false;}
