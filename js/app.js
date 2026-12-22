@@ -434,7 +434,8 @@ function youtubeClip(url){
   const explicitEnd=u.searchParams.get("end")||u.searchParams.get("e")||"";
   if(explicitEnd)end=parseTime(explicitEnd);
   if(!(end>start))end=0;
-  const params=new URLSearchParams({autoplay:"0",rel:"0"});
+  const params=new URLSearchParams({autoplay:"0",rel:"0",controls:"0",
+    modestbranding:"1",playsinline:"1",disablekb:"1",fs:"0",iv_load_policy:"3"});
   if(start>0||end)params.set("start",String(start));
   if(end)params.set("end",String(end));
   return{id,start,end,
@@ -482,7 +483,7 @@ function mediaHTML(url,kind,label,cls){
   if(kind==="video"){
     const yt=youtubeClip(url);
     if(yt&&yt.end)return`<div class="media yt-clip" data-id="${yt.id}" data-start="${yt.start}" data-end="${yt.end}" data-label="${esc(label||"مقطع فيديو")}">${ytClipThumbHTML(yt.id,yt.start,yt.end,label,false)}</div>`;
-    if(yt)return`<iframe class="media yt-frame" src="${esc(yt.embed)}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    if(yt)return`<div class="media yt-clip"><iframe class="yt-clip-frame" src="${esc(yt.embed)}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
     const src=safeURL(url);if(!src)return"";
     return`<video class="media" controls src="${esc(src)}" aria-label="${label}"></video>`;}
   if(kind==="audio")return`<audio controls src="${esc(safeURL(url))}" aria-label="${label}" style="display:block;margin:.8rem auto"></audio>`;
