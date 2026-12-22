@@ -549,7 +549,7 @@ function renderJudge(roomId){
   app.innerHTML=`<section class="lista-judge-screen"><div class="lj-frame">
     <p class="lj-status" id="judgeStatus">جاري الاتصال بالمضيف…</p><div id="judgeBody"></div>
   </div></section>`;
-  let room=null,tick=null;
+  let room=null,tick=null,judgeStartedAt=0;
   const teamBlock=(i)=>{
     const turn=room.turn===i,eye=`<span class="lj-eye ${turn?"on":""}" aria-hidden="true">👁</span>`;
     const plus=`<button type="button" class="lj-adj" data-judge-adj="${i}:100" aria-label="زيادة نقاط ${esc(room.teams[i])}">+</button>`;
@@ -592,7 +592,8 @@ function renderJudge(roomId){
       const left=room.phase==="playing"&&room.deadline
         ?Math.max(0,Math.ceil((room.deadline-Date.now())/1000)):30;
       t.textContent=fmt(left);
-      if(e)e.textContent=fmt(room.startedAt?Math.max(0,Math.floor((Date.now()-room.startedAt)/1000)):0);};
+      if(room.phase==="playing"&&!judgeStartedAt)judgeStartedAt=room.startedAt||Date.now();
+      if(e)e.textContent=fmt(judgeStartedAt?Math.max(0,Math.floor((Date.now()-judgeStartedAt)/1000)):0);};
     paintTimer();clearInterval(tick);tick=setInterval(paintTimer,500);
     const save=async(patch)=>{try{await HabwahDB.updateListaRoom(roomId,patch);}
       catch(e){toast("تعذّر الإرسال — حاول مرة ثانية");}};
@@ -1490,12 +1491,16 @@ function renderListaQuestion(q,c){
     qState.listaHint="إجابة تبدأ بحرف: "+first;renderQuestion();};
   const start=$("#listaStart");
   if(start)start.onclick=async()=>{
-    qState.started=true;qState.listaPhase="playing";
     qState.listaStartedAt=Date.now();
     qState.deadline=Date.now()+30000;qState.remaining=30;
+    // NOTE: do not send startedAt — published Firestore rules reject unknown
+    // fields (hasOnly), which silently kept the judge in "waiting" phase.
     if(qState.listaRoom)try{await HabwahDB.updateListaRoom(qState.listaRoom,
       {phase:"playing",turn:game.turn,deadline:qState.deadline,
-       startedAt:qState.listaStartedAt,scores:game.teams.map(t=>t.score)});}catch(e){}
+       scores:game.teams.map(t=>t.score)});}
+    catch(e){toast("تعذّر بدء اللستة عند الحكم — تأكد من الإنترنت واضغط ابدأ مرة ثانية");
+      renderQuestion();return;}
+    qState.started=true;qState.listaPhase="playing";
     renderQuestion();startListaTimer(q);};
   const manual=$("#listaManual");
   if(manual)manual.onclick=()=>{
