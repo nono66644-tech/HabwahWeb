@@ -1500,3 +1500,54 @@ body.game-mode main:has(.winner){height:100dvh;overflow:hidden;padding:.4rem}
  .question-page .wala-card>p{display:none!important}
  .question-page img.qr-big{width:min(210px,42dvh)!important}
 }
+
+/* ولا كلمة: whole question screen fits portrait AND landscape —
+   جاهز + الإجابة always visible, no scrolling/clipping.
+   Scoped to the sj frame (old .question-page rules never applied). */
+body.game-mode main:has(.sj-q-body .wala-card){height:100dvh;overflow:hidden;padding:.3rem .45rem}
+.sj-qpage:has(.sj-q-body .wala-card){height:calc(100dvh - .6rem);min-height:0}
+.sj-q-main:has(.wala-card){min-height:0}
+.sj-q-frame:has(.wala-card){min-height:0}
+.sj-q-body:has(.wala-card){min-height:0;overflow:hidden}
+.sj-q-body .wala-card{display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:.45rem;padding:0;min-height:0;max-height:100%;width:100%}
+.sj-q-body .wala-card h2{margin:0;font-size:clamp(1.25rem,3.6dvh,2rem);line-height:1.2}
+.sj-q-body .wala-card p{margin:0;font-size:.95rem;line-height:1.55;max-width:640px}
+.sj-q-body .wala-card img.qr-big{width:min(320px,70vw,36dvh);height:auto;margin:0;padding:8px;flex:0 1 auto;min-height:0}
+.sj-q-body .wala-card .row{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center;margin:0}
+.sj-q-body .wala-card .btn-ready{padding:.55rem 2rem;font-size:1.15rem}
+.sj-q-body .wala-card .btn-teal{padding:.55rem 1.2rem}
+.sj-q-body .wala-card .count-ring{width:min(200px,52vw,34dvh)}
+@media(orientation:portrait){
+  .sj-q-main:has(.wala-card){grid-template-rows:minmax(0,1fr) auto;gap:1.35rem;
+    padding:.55rem .1rem .75rem}
+  .sj-q-frame:has(.wala-card){min-height:0;padding:1.7rem .9rem 2.1rem}
+  .sj-q-main:has(.wala-card) .sj-q-side{gap:.5rem}
+  .sj-q-main:has(.wala-card) .sj-q-team{gap:.3rem}
+  .sj-q-main:has(.wala-card) .sj-q-team-name{font-size:.95rem;padding:.3rem .4rem}
+  .sj-q-main:has(.wala-card) .sj-q-score{font-size:1.05rem;padding:.22rem .5rem}
+  .sj-q-main:has(.wala-card) .sj-q-lives-label{display:none}
+  .sj-q-main:has(.wala-card) .sj-q-lives .sj2-life-icons{padding:.22rem .4rem;gap:.32rem}
+  .sj-q-main:has(.wala-card) .sj-q-lives .sj2-life{width:28px;height:28px;font-size:.84rem}
+  .sj-q-main:has(.wala-card) .sj-q-side-extra{gap:.2rem}
+  .sj-q-main:has(.wala-card) .sj-q-phase{font-size:.82rem;margin:0}
+  .sj-q-body .wala-card img.qr-big{width:min(300px,68vw,33dvh)}
+  .sj-q-body .wala-card p{font-size:.9rem;line-height:1.5}
+}
+@media(orientation:landscape) and (max-height:600px){
+  .sj-q-frame:has(.wala-card){padding:1.45rem 1.2rem 1.8rem}
+  .sj-q-body .wala-card:has(img.qr-big){display:grid;width:100%;height:100%;
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"title qr" "instr qr" "btns qr";
+    align-content:center;align-items:center;justify-items:start;
+    column-gap:1rem;row-gap:.4rem;text-align:start}
+  .sj-q-body .wala-card:has(img.qr-big) h2{grid-area:title}
+  .sj-q-body .wala-card:has(img.qr-big)>p:first-of-type{grid-area:instr}
+  .sj-q-body .wala-card:has(img.qr-big) img.qr-big{grid-area:qr;justify-self:center;
+    width:min(280px,56dvh);margin:0}
+  .sj-q-body .wala-card:has(img.qr-big) img.qr-big+p{display:none}
+  .sj-q-body .wala-card:has(img.qr-big) .row{grid-area:btns;justify-content:flex-start}
+  .sj-q-body .wala-card p{font-size:.88rem;line-height:1.45}
+  .sj-q-body .wala-card .btn-ready{padding:.48rem 1.7rem;font-size:1.05rem}
+  .sj-q-body .wala-card .count-ring{width:min(170px,42dvh)}
+}
