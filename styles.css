@@ -1488,3 +1488,5 @@ body.game-mode main:has(.winner){height:100dvh;overflow:hidden;padding:.4rem}
 @media(orientation:landscape) and (max-height:420px){.yt-frame,.yt-clip{width:min(760px,100%,42dvh)}}
 
 .confirm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:9999;padding:1rem}.confirm-box{background:var(--card,#fff);color:inherit;border-radius:16px;padding:1.4rem;max-width:360px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4)}.confirm-box p{font-size:1.1rem;font-weight:700;margin-bottom:1rem}
+
+.ai-stylized{filter:saturate(2.2) contrast(1.35) brightness(1.05) hue-rotate(-8deg);image-rendering:auto}
