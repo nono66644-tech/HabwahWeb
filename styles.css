@@ -1764,3 +1764,23 @@ main:has(.lista-host-page),main:has(.lista-judge-screen){max-width:none;padding:
 /* Google one-tap terms note */
 .google-terms-note{margin:.45rem 0 0;text-align:center;font-size:.82rem;line-height:1.7}
 .google-terms-note .link-btn{padding:0;font-size:inherit}
+
+/* Admin category sections */
+.admin-cat-head h3{margin:.2rem 0 .5rem}
+.admin-cat-grid{margin-top:1rem}
+.admin-cat-card .cat-card-art{width:100%;height:130px;object-fit:cover;display:block}
+.admin-cat-title{display:flex;gap:1rem;align-items:center;margin-top:.8rem;flex-wrap:wrap}
+.admin-cat-title h3{margin:0;font-size:1.6rem}
+.admin-cat-art{width:150px;height:96px;object-fit:cover;border-radius:16px;display:block}
+.admin-cat-preview{max-width:260px;max-height:170px;border-radius:14px;display:block}
+.admin-q-list{display:grid;gap:.8rem}
+.admin-q-card{display:flex;gap:1rem;align-items:flex-start}
+.admin-q-thumb{width:128px;height:96px;object-fit:cover;border-radius:14px;flex:none;background:#3b2785}
+.admin-q-thumb-ph{width:128px;height:96px;border-radius:14px;flex:none;display:grid;place-items:center;font-size:2.2rem;background:#3b2785}
+.admin-q-main{flex:1;min-width:0}
+.admin-q-text{font-weight:900;font-size:1.12rem;margin:.45rem 0 .25rem;overflow-wrap:anywhere}
+.admin-q-main p{margin:.25rem 0;overflow-wrap:anywhere}
+.admin-badge{display:inline-block;background:#ffffff1c;border:1px solid #ffffff2e;border-radius:999px;padding:.12rem .65rem;font-size:.82rem;font-weight:800}
+.admin-pts{background:var(--orange);color:#000;border-color:transparent}
+.admin-q-actions{display:grid;gap:.45rem;flex:none}
+@media(max-width:640px){.admin-q-card{flex-wrap:wrap}.admin-q-thumb,.admin-q-thumb-ph{width:100%;height:150px}.admin-q-actions{grid-auto-flow:column}}
