@@ -301,7 +301,7 @@ const FirebaseAdapter={
   // to the live state unless a game is in progress (board question
   // ids must keep resolving); deferred apply happens on next save
   // after the game ends, or next load.
-  async refreshPublicContent(force){
+  async refreshPublicContent(force){if(!force&&this._lastPublicFetch&&Date.now()-this._lastPublicFetch<600000)return false;this._lastPublicFetch=Date.now();
     const before=this._public?this._public.hash:null;
     const res=await this._fetchPublic(force);
     const after=this._public?this._public.hash:null;

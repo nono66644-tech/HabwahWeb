@@ -2416,7 +2416,6 @@ function renderAccount(){
     HabwahDB.refreshPublicContent(false).catch(()=>{});};
   window.addEventListener("focus",refreshPublic);
   document.addEventListener("visibilitychange",refreshPublic);
-  setInterval(refreshPublic,60000);
   renderAuth();headerPills();
   const params=new URLSearchParams(location.search);
   if(params.get("reveal")){document.body.classList.add("game-mode");
