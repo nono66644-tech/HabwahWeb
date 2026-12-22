@@ -377,17 +377,17 @@ const qsOf=(catId)=>S.questions.filter(q=>q.categoryId===catId);
 // a <video> tag — convert to a privacy-enhanced embed iframe. The
 // iframe src is CONSTRUCTED here from a validated 11-char video id
 // only, so no arbitrary iframe/URL injection is possible.
-function youtubeEmbedURL(url){
-  const v=safeURL(url);if(!v)return"";
-  let u;try{u=new URL(v);}catch(e){return"";}
+function youtubeClip(url){
+  const v=safeURL(url);if(!v)return null;
+  let u;try{u=new URL(v);}catch(e){return null;}
   const host=u.hostname.toLowerCase().replace(/^(www\.|m\.)/,"");
   let id="";
   if(host==="youtu.be")id=u.pathname.split("/").filter(Boolean)[0]||"";
   else if(host==="youtube.com"||host==="youtube-nocookie.com"){
     if(u.pathname==="/watch")id=u.searchParams.get("v")||"";
     else{const m=u.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/);if(m)id=m[1];}
-  }else return"";
-  if(!/^[A-Za-z0-9_-]{11}$/.test(id))return"";
+  }else return null;
+  if(!/^[A-Za-z0-9_-]{11}$/.test(id))return null;
   // Timestamps: t=90 / t=90s / t=1m30s / t=1h2m3s / start=90.
   // Short clips: end=125 / e=2m5s, or a t=120-125 / t=2m-2m5s range.
   const parseTime=(value)=>{
@@ -408,13 +408,52 @@ function youtubeEmbedURL(url){
   const params=new URLSearchParams({autoplay:"0",rel:"0"});
   if(start>0||end)params.set("start",String(start));
   if(end)params.set("end",String(end));
-  return`https://www.youtube-nocookie.com/embed/${id}?${params.toString()}`;
+  return{id,start,end,
+    embed:`https://www.youtube-nocookie.com/embed/${id}?${params.toString()}`};
 }
+function youtubeEmbedURL(url){const c=youtubeClip(url);return c?c.embed:"";}
+// True short-clip player: a YouTube URL with an end time must LOOK
+// like a 5-second clip, not a full video. Show a thumbnail + play
+// button; on tap play with controls=0 (no timeline/title to click
+// through to YouTube), then swap back to a replay thumbnail so the
+// viewer can never scrub into the full video.
+function ytClipThumbHTML(id,start,end,label,replay){
+  const text=replay?"↻ إعادة المقطع":"▶ شاهد المقطع";
+  return`<button type="button" class="yt-clip-btn" aria-label="${esc(text)}">
+    <img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy" onerror="this.remove()">
+    <span class="yt-clip-play">${esc(text)}</span></button>`;
+}
+document.addEventListener("click",e=>{
+  const stop=e.target.closest(".yt-clip-stop");
+  const btn=e.target.closest(".yt-clip-btn");
+  const box=(stop||btn)&&e.target.closest(".yt-clip");
+  if(!box)return;
+  const{id,start,end,label}=box.dataset;
+  clearTimeout(box._ytTimer);
+  if(stop){
+    box.innerHTML=ytClipThumbHTML(id,+start,+end,label,true);
+    return;
+  }
+  const params=new URLSearchParams({autoplay:"1",start,end,
+    controls:"0",rel:"0",modestbranding:"1",playsinline:"1",
+    disablekb:"1",fs:"0",iv_load_policy:"3"});
+  box.innerHTML=`<iframe class="yt-clip-frame" src="https://www.youtube-nocookie.com/embed/${id}?${params.toString()}" title="${esc(label||"مقطع فيديو")}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <span class="yt-clip-shield" aria-hidden="true"></span>
+    <button type="button" class="yt-clip-stop" aria-label="إيقاف المقطع">⏹ إيقاف</button>`;
+  // Swap back to the replay thumbnail just after the clip ends.
+  // If the page re-rendered meanwhile, the box is disconnected and
+  // this is a no-op (timer effectively cleaned up).
+  box._ytTimer=setTimeout(()=>{
+    if(box.isConnected)
+      box.innerHTML=ytClipThumbHTML(id,+start,+end,label,true);
+  },((+end)-(+start)+1)*1000);
+});
 function mediaHTML(url,kind,label){
   if(!url)return"";
   if(kind==="video"){
-    const yt=youtubeEmbedURL(url);
-    if(yt)return`<iframe class="media yt-frame" src="${esc(yt)}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    const yt=youtubeClip(url);
+    if(yt&&yt.end)return`<div class="media yt-clip" data-id="${yt.id}" data-start="${yt.start}" data-end="${yt.end}" data-label="${esc(label||"مقطع فيديو")}">${ytClipThumbHTML(yt.id,yt.start,yt.end,label,false)}</div>`;
+    if(yt)return`<iframe class="media yt-frame" src="${esc(yt.embed)}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     const src=safeURL(url);if(!src)return"";
     return`<video class="media" controls src="${esc(src)}" aria-label="${label}"></video>`;}
   if(kind==="audio")return`<audio controls src="${esc(safeURL(url))}" aria-label="${label}" style="display:block;margin:.8rem auto"></audio>`;
