@@ -990,6 +990,7 @@ function bindScorebar(){$$("[data-adj]").forEach(b=>b.onclick=()=>{
   if(view==="board")renderBoard();else if(view==="question")renderQuestion();});}
 function persistGame(){S.currentGame=game;save();}
 function sjCell(catId,cell,i){
+  if(!cell)return `<button class="sj-cell used" disabled aria-hidden="true">—</button>`;
   return `<button class="sj-cell ${cell.used?"used":""}" data-cell="${catId}:${i}" ${cell.used?"disabled":""} aria-label="${cell.points} نقطة">${cell.points}</button>`;
 }
 // Board lifeline circles (Seen Jeem style): gray outline icons,
@@ -1050,8 +1051,8 @@ function renderBoard(){
       <div class="sj2-game-name">${esc(game.name||"حبوة")}</div>
       ${gameTopControls({onBoard:true})}
     </header>
-    <div class="sj-board">${game.cats.map(catId=>{const c=catById(catId);
-      const cells=game.board[catId];
+    <div class="sj-board">${(game.cats||[]).map(catId=>{const c=catById(catId)||{id:catId,name:catId,icon:"❓",type:"standard"};
+      const cells=(game.board&&game.board[catId])||[];
       // وحدة الفئة: بطاقة عمودية فاتحة في المنتصف وكبسولات نقاط يميناً ويساراً
       const right=[0,2,4],left=[1,3,5],special=catType(c)!=="standard";
       return `<section class="sj-unit" aria-label="${esc(c.name)}">
@@ -1455,11 +1456,59 @@ function renderWinner(){
   $("#againBtn").onclick=()=>startSetup(game.cats,true,game.board);
 }
 
+
+// Resume must never fail silently. A guest's saved game can reference
+// public-content categories that are not in the local seed state yet
+// (content.json overlay still loading / cache cleared), which used to
+// make renderBoard throw on c.name and leave the history page as-is.
+function mergePublicContentForGame(){
+  const pub=window.HabwahDB&&HabwahDB.publicContent;
+  if(!pub||isOwner())return;
+  const catIds=new Set((S.categories||[]).map(c=>c.id));
+  (pub.categories||[]).forEach(c=>{if(!catIds.has(c.id))S.categories.push({...c});});
+  const qIds=new Set((S.questions||[]).map(q=>q.id));
+  (pub.questions||[]).forEach(q=>{if(!qIds.has(q.id))S.questions.push({...q});});
+}
+async function resumeCurrentGame(){
+  try{
+    ensureState();
+    const g=S.currentGame;
+    if(!g||g.finished){toast("ما فيه لعبة جارية للاستئناف");renderHistory();return;}
+    mergePublicContentForGame();
+    if((g.cats||[]).some(id=>!catById(id))){
+      // Overlay may not have arrived yet; fetch it, then merge again
+      // (refreshPublicContent defers applying during a game, so the
+      // explicit merge above/below is what unblocks the board).
+      try{await HabwahDB.refreshPublicContent(false);}catch(e){}
+      mergePublicContentForGame();
+    }
+    // Normalize possibly partial/legacy saved games.
+    g.teams=Array.isArray(g.teams)?g.teams.slice(0,2):[];
+    while(g.teams.length<2)g.teams.push({name:g.teams.length?"الفريق الثاني":"الفريق الأول",players:[],score:0,lifelines:[],usedLifelines:[]});
+    g.teams.forEach((t,i)=>{t.name=t.name||(i?"الفريق الثاني":"الفريق الأول");
+      t.score=Number(t.score)||0;
+      if(!Array.isArray(t.lifelines))t.lifelines=[];
+      if(!Array.isArray(t.usedLifelines))t.usedLifelines=[];});
+    g.turn=g.turn===1?1:0;
+    g.board=g.board&&typeof g.board==="object"?g.board:{};
+    g.cats=(Array.isArray(g.cats)?g.cats:[]).filter(id=>Array.isArray(g.board[id])&&g.board[id].length);
+    if(!g.cats.length){
+      toast("تعذّر استئناف اللعبة: بيانات اللوحة ناقصة. ابدأ لعبة جديدة من الرئيسية.",5000);
+      return;
+    }
+    game=g;S.currentGame=g;current=null;qState=null;
+    nav("board");
+  }catch(e){
+    console.warn("Habwah resume failed:",e);
+    toast("تعذّر استئناف اللعبة الحين — حدّث الصفحة وحاول مرة ثانية.",5000);
+  }
+}
+
 // ── History ──────────────────────────────────────────────────────
 function renderHistory(){
   app.innerHTML=`<div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button><h1 class="section-title">ألعابي</h1></div><p class="muted">تقدر تعيد أي لعبة لعبتها، بدون خصم من الرصيد</p>
   ${S.currentGame&&!S.currentGame.finished?`<section class="card"><strong>لعبة جارية</strong>
-    <p class="muted">${S.currentGame.teams.map(t=>esc(t.name)+" "+t.score).join(" × ")}</p>
+    <p class="muted">${(S.currentGame.teams||[]).map(t=>esc(t.name||"فريق")+" "+(Number(t.score)||0)).join(" × ")}</p>
     <button class="btn-primary" id="resumeBtn">▶️ استئناف</button></section>`:""}
   <div class="grid two" style="margin-top:1rem">${S.history.map(h=>`
     <article class="card"><div class="row">${h.cats.map(id=>{const c=catById(id);
@@ -1467,7 +1516,7 @@ function renderHistory(){
       <p>${h.teams.map(t=>esc(t.name)+" <strong>"+esc(t.score)+"</strong>").join(" × ")}</p>
       <p class="muted">${new Date(h.date).toLocaleString("ar")} · الفائز: ${esc(h.winner)}</p>
       <button data-replay="${esc(h.id)}">🔁 إعادة لعب</button></article>`).join("")||'<p class="muted">لا ألعاب سابقة بعد</p>'}</div>`;
-  const r=$("#resumeBtn");if(r)r.onclick=()=>{game=S.currentGame;nav("board");};
+  const r=$("#resumeBtn");if(r)r.onclick=()=>resumeCurrentGame();
   $$("[data-replay]").forEach(b=>b.onclick=()=>{const h=S.history.find(x=>x.id===b.dataset.replay);
     startSetup(h.cats.filter(id=>catById(id)),true,h.board||null);});
 }
@@ -1941,7 +1990,7 @@ function renderAuth(detail){
   if(!area)return;
   const user=googleUser(detail);
   const sync=detail?detail.syncStatus:HabwahDB.syncStatus;
-  if(badge)badge.textContent=!user?"☁️ محلي"
+  if(badge)badge.textContent=!user?(HabwahDB.publicContent?"☁️ زائر":"👤 زائر")
     :sync==="local-only"?"☁️ محلي فقط":sync==="synced"?"☁️ متزامن":"☁️ حسابي";
   const buy=$("#buyBtn");
   if(buy)buy.innerHTML=(!isOwner()&&trialLeft()>0)
