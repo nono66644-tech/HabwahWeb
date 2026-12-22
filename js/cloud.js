@@ -41,6 +41,19 @@ const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
 const STATIC_CONTENT_VERSION=120;
+// Owner edits auto-publish to Firestore (version+1); clients load
+// static content.json first, then check the Firestore meta version
+// at most once per device per 6h and only fetch chunks if newer.
+// Quota/offline errors keep the static content.
+const PUBLIC_CHECK_KEY="habwah_public_version_check_v1";
+const PUBLIC_CHECK_MS=6*60*60*1000;
+function publicCheckDue(){
+  try{const t=Number(localStorage.getItem(PUBLIC_CHECK_KEY))||0;
+    return Date.now()-t>=PUBLIC_CHECK_MS;}catch(e){return true;}
+}
+function markPublicCheck(){
+  try{localStorage.setItem(PUBLIC_CHECK_KEY,String(Date.now()));}catch(e){}
+}
 const SDK="https://www.gstatic.com/firebasejs/10.12.5/";
 const clone=(v)=>JSON.parse(JSON.stringify(v));
 const emailOf=(u)=>String((u&&u.email)||"").trim().toLowerCase();
@@ -210,11 +223,16 @@ const FirebaseAdapter={
   _chunkRef(i){return this._sdk.fsMod.doc(this._db,PUBLIC_COLLECTION,"chunk_"+i);},
   // Read meta + all chunks, assembled. Returns null if unpublished,
   // throws/returns {invalid:true} on malformed content.
-  async _readPublic(){
+  // Meta doc only (1 read): version check without chunk reads.
+  async _readPublicMeta(){
     const snap=await this._sdk.fsMod.getDoc(this._publicRef());
     if(!snap.exists())return null;
     const d=snap.data();
-    if(!validPublic(d))return {invalid:true};
+    return validPublic(d)?d:{invalid:true};
+  },
+  async _readPublic(meta){
+    const d=meta||await this._readPublicMeta();
+    if(!d||d.invalid)return d;
     let questions=d.questions;
     const chunks=d.chunks||0;
     if(chunks>0){
@@ -275,18 +293,53 @@ const FirebaseAdapter={
             const d=await res.json();
             if(validPublic(d)&&d.questions.length){
               this._publicFetchedAt=Date.now();
-              const next={categories:d.categories,questions:d.questions,
+              let next={categories:d.categories,questions:d.questions,
                 version:Number(d.version)||STATIC_CONTENT_VERSION,
                 updatedAtMillis:d.updatedAtMillis||null,source:"static",
                 hash:contentHash(d.categories,d.questions)};
-              const changed=!this._public||this._public.hash!==next.hash
-                ||this._public.version!==next.version;
+              // Never downgrade a newer cached Firestore overlay.
+              if(this._public&&(this._public.version||0)>next.version)
+                next=this._public;
+              const prevHash=this._public?this._public.hash:null;
+              const prevVersion=this._public?this._public.version:null;
               this._public=next;writePublicCache(next);
-              this._publicMeta={status:"published",error:null,source:"static"};
+              this._publicMeta={status:"published",error:null,
+                source:next.source||"static"};
+              // Throttled Firestore version check (meta only).
+              if(publicCheckDue()){
+                markPublicCheck(); // mark first: quota errors throttle too
+                try{
+                  await this._init();
+                  const meta=await this._readPublicMeta();
+                  if(meta&&!meta.invalid
+                     &&(Number(meta.version)||0)>(next.version||0)){
+                    const full=await this._readPublic(meta);
+                    if(full&&!full.invalid&&full.questions.length){
+                      const millis=full.updatedAt
+                        &&typeof full.updatedAt.toMillis==="function"
+                        ?full.updatedAt.toMillis():null;
+                      next={categories:full.categories,
+                        questions:full.questions,version:full.version,
+                        updatedAtMillis:millis,source:"firestore",
+                        hash:contentHash(full.categories,full.questions)};
+                      this._public=next;writePublicCache(next);
+                      this._publicMeta={status:"published",error:null,
+                        source:"firestore"};
+                    }
+                  }
+                }catch(e){/* quota/offline: keep static/cached content */}
+              }
+              const changed=prevHash!==next.hash
+                ||prevVersion!==next.version;
               return {content:next,changed};
             }
           }
         }catch(e){/* static unavailable: Firestore fallback below */}
+        if(this._public&&!publicCheckDue()){
+          this._publicFetchedAt=Date.now();
+          return {content:this._public,changed:false};
+        }
+        markPublicCheck();
         await this._init();
         const d=await this._readPublic();
         this._publicFetchedAt=Date.now();
@@ -413,7 +466,6 @@ const FirebaseAdapter={
   },
   _schedulePublish(state){
     if(!this.isOwner)return;
-    if(this._public&&this._public.source==="static")return;
     clearTimeout(this._publishTimer);
     this._publishTimer=setTimeout(()=>{
       const live=(window.HabwahDB&&window.HabwahDB.state)||state;
