@@ -1679,3 +1679,80 @@ main:has(.lista-host-page),main:has(.lista-judge-screen){max-width:none;padding:
 .lista-host-page{min-height:calc(100dvh - .6rem)}
 .lista-judge-screen{min-height:calc(100dvh - .6rem)}
 .lj-frame{min-height:calc(100dvh - 1.6rem)}
+
+/* اللستة: ملاءمة جوال بالعرض — كل شيء داخل 100dvh بدون تمرير */
+@media (orientation:landscape) and (max-height:600px){
+  body.game-mode main:has(.lista-host-page),body.game-mode main:has(.lista-judge-screen){
+    height:100dvh;max-height:100dvh;overflow:hidden;padding:0}
+  /* المضيف */
+  .lista-host-page{height:100dvh;min-height:0;max-height:100dvh;overflow:hidden;
+    padding:.3rem .55rem;gap:.28rem}
+  .lh-top{flex:none;gap:.6rem;min-height:0}
+  .lh-top .sj2-logo{height:24px}
+  .lh-judge-pill{padding:.18rem .8rem;font-size:.85rem}
+  .lh-top .sj2-game-name{font-size:.95rem}
+  .lh-top .sj2-controls button{font-size:.78rem;padding:.18rem .3rem}
+  .lh-top .sj2-controls .fs-btn.fs-compact{width:26px;height:26px;font-size:.85rem}
+  .lh-scores{flex:none;gap:.55rem;align-items:center}
+  .lh-team{min-height:0;padding:.14rem .3rem;gap:.4rem}
+  .lh-team-name{padding:.28rem .3rem;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lh-score{font-size:1.05rem;min-width:2.4rem}
+  .lh-eye{width:30px;height:30px;font-size:.8rem;border-width:2px}
+  .lj-timer{min-width:138px;padding:.16rem .7rem;font-size:1.12rem;gap:.55rem}
+  .lj-timer button{font-size:.95rem}
+  .lj-elapsed{padding:0 1.1rem;font-size:.78rem;line-height:1.35}
+  .lh-frame{flex:1;min-height:0;overflow:hidden;border-radius:20px;
+    padding:1.3rem .9rem .45rem;gap:.32rem}
+  .lh-cat-pill{top:.22rem;padding:.14rem 1.1rem;font-size:.88rem}
+  /* مقدمة الباركود */
+  .lh-intro{grid-template-columns:1.55fr 1fr;gap:1.1rem;flex:1;min-height:0;width:100%}
+  .lh-steps{gap:.38rem;grid-template-rows:repeat(4,minmax(0,1fr));min-height:0}
+  .lh-steps li{display:flex;align-items:center;font-size:clamp(.8rem,2.9dvh,1.02rem);
+    line-height:1.25;padding:.3rem 2.6rem .3rem .8rem;min-height:0}
+  .lh-steps li span{width:32px;height:32px;font-size:.95rem;inset-inline-start:-10px}
+  .lh-qr-col{gap:.18rem;min-height:0;justify-content:center}
+  .lh-qr-circle{width:min(134px,34dvh);padding:1.05rem;flex:none}
+  .lh-q-pill{margin-top:-1rem;padding:.12rem 1.5rem;font-size:.88rem;position:relative}
+  .lh-life-note{margin:0;font-size:.72rem;line-height:1.35}
+  .lh-letter{padding:.28rem 1.1rem;font-size:.85rem}
+  .lh-hint,.lh-judge-state{font-size:.78rem}
+  .lh-start{flex:none;font-size:1.08rem;padding:.34rem 3.2rem}
+  .lh-manual-link{position:absolute;bottom:.45rem;inset-inline-end:1rem;font-size:.78rem}
+  /* اللعب: الخانات تتمدد/تنكمش مع الارتفاع المتاح */
+  .lh-question{flex:none;margin:0;padding:.32rem 1rem;font-size:clamp(.92rem,3.4dvh,1.15rem);line-height:1.3}
+  .lista-host-page .lj-answers{flex:1;min-height:0;grid-template-columns:1fr 1fr;
+    grid-template-rows:repeat(5,minmax(0,1fr));gap:.34rem .7rem}
+  .lj-answer{gap:.45rem;padding:.14rem .35rem;font-size:clamp(.8rem,2.8dvh,1rem);min-height:0}
+  .lj-answer .lj-num{width:28px;height:28px;font-size:.88rem}
+  .lj-answer .lj-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+  .lj-answer .lj-val{min-width:3.3rem;padding:.14rem .5rem}
+  /* الوضع اليدوي: شبكة الإجابات تغني عن خانات المضيف المخفية */
+  .lh-frame:has(.lh-manual-grid) .lista-host-slots{display:none}
+  .lh-wrong{flex:none;margin:0}
+  .lh-play-foot{flex:none;gap:.6rem;flex-wrap:nowrap}
+  .lh-answer-btn{padding:.32rem 1.8rem;font-size:.98rem}
+  /* الحكم */
+  .lista-judge-screen{height:100dvh;min-height:0;max-height:100dvh;overflow:hidden;padding:.3rem .45rem}
+  .lj-frame{height:100%;min-height:0;overflow:hidden;display:flex;flex-direction:column;
+    border-radius:20px;padding:.4rem .8rem .5rem;gap:.3rem}
+  .lj-status{flex:none;margin:0;font-size:.76rem}
+  #judgeBody{flex:1;min-height:0;display:flex;flex-direction:column;gap:.3rem}
+  .lj-top{flex:none;gap:.7rem;align-items:start}
+  .lj-team-name{font-size:1rem;padding:.24rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lj-score-row{padding:.22rem .1rem 0}
+  .lj-score{font-size:1.15rem}
+  .lj-adj,.lj-eye{width:30px;height:30px;font-size:1.05rem}
+  .lj-eye{font-size:.8rem;border-width:2px}
+  .lj-wrong{font-size:.88rem;padding:.32rem 1.1rem;margin-top:.28rem}
+  .lj-question{flex:none;margin:0;padding:.32rem 1rem;font-size:clamp(.92rem,3.4dvh,1.15rem);line-height:1.3}
+  .lista-judge-screen .lj-answers{flex:1;min-height:0;grid-template-columns:1fr 1fr;
+    grid-template-rows:repeat(5,minmax(0,1fr));gap:.34rem .7rem}
+  .lj-foot{flex:none;margin:0;gap:.7rem;flex-wrap:nowrap}
+  .lj-all,.lj-end{padding:.36rem 1.9rem;font-size:.95rem}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .lh-life-note{display:none}
+  .lh-qr-circle{width:min(112px,31dvh)}
+  .lh-top .sj2-logo{height:20px}
+  .lj-status{display:none}
+}
