@@ -514,12 +514,10 @@ main:has(.sj-home){max-width:none;padding:0 0 0}
 .sj-section h2{font-size:clamp(2rem,6vw,3rem);font-weight:900;margin:.2rem 0 .7rem;color:#111}
 .sj-section p{color:#666;font-size:1.12rem;line-height:1.9;max-width:680px;margin:.5rem auto}
 .sj-section-sub{color:#888!important}
-.sj-video-frame{position:relative;max-width:760px;margin:1.6rem auto;aspect-ratio:16/8.2;
-  background:linear-gradient(150deg,#173b3a,#0c2426);border-radius:22px;display:grid;place-items:center;
-  color:#fff;font-weight:900;font-size:1.3rem;box-shadow:0 20px 44px rgba(0,0,0,.22)}
-.sj-video-play{width:78px;height:78px;border-radius:50%;background:#e63329;color:#fff;font-size:1.7rem;
-  box-shadow:0 12px 30px rgba(230,51,41,.5)}
-.sj-video-frame span{position:absolute;bottom:1rem;inset-inline:0}
+.sj-video-frame{position:relative;max-width:760px;margin:1.6rem auto;aspect-ratio:16/9;
+  background:#17102b;border-radius:22px;overflow:hidden;
+  box-shadow:0 20px 44px rgba(0,0,0,.22)}
+.sj-video{width:100%;height:100%;display:block;object-fit:cover;background:#17102b}
 .sj-btn-red{background:#e63329;color:#fff;font-weight:900;font-size:1.2rem;
   padding:.95rem 2.6rem;border-radius:16px;box-shadow:0 12px 28px rgba(230,51,41,.32)}
 .sj-btn-wide{width:min(640px,100%)}
