@@ -447,21 +447,26 @@ function youtubeEmbedURL(url){const c=youtubeClip(url);return c?c.embed:"";}
 // button; on tap play with controls=0 (no timeline/title to click
 // through to YouTube), then swap back to a replay thumbnail so the
 // viewer can never scrub into the full video.
-function ytClipThumbHTML(id,start,end,label,replay){
+function ytClipThumbHTML(id,start,end,label,replay,thumb){
   const text=replay?"↻ إعادة المقطع":"▶ شاهد المقطع";
+  // Never show YouTube's own thumbnail: it often reveals the answer
+  // (face/scene) before play. Only the question's safe image may be
+  // used, and never a ytimg thumbnail of this same video.
+  const safe=safeURL(thumb||"");
+  const img=(safe&&!safe.includes("i.ytimg.com/vi/"+id+"/"))
+    ?`<img src="${esc(safe)}" alt="" loading="lazy" onerror="this.remove()">`:"";
   return`<button type="button" class="yt-clip-btn" aria-label="${esc(text)}">
-    <img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy" onerror="this.remove()">
-    <span class="yt-clip-play">${esc(text)}</span></button>`;
+    ${img}<span class="yt-clip-play">${esc(text)}</span></button>`;
 }
 document.addEventListener("click",e=>{
   const stop=e.target.closest(".yt-clip-stop");
   const btn=e.target.closest(".yt-clip-btn");
   const box=(stop||btn)&&e.target.closest(".yt-clip");
   if(!box)return;
-  const{id,start,end,label}=box.dataset;
+  const{id,start,end,label,thumb}=box.dataset;
   clearTimeout(box._ytTimer);
   if(stop){
-    box.innerHTML=ytClipThumbHTML(id,+start,+end,label,true);
+    box.innerHTML=ytClipThumbHTML(id,+start,+end,label,true,thumb);
     return;
   }
   const params=new URLSearchParams({autoplay:"1",start,end,
@@ -475,14 +480,14 @@ document.addEventListener("click",e=>{
   // this is a no-op (timer effectively cleaned up).
   box._ytTimer=setTimeout(()=>{
     if(box.isConnected)
-      box.innerHTML=ytClipThumbHTML(id,+start,+end,label,true);
+      box.innerHTML=ytClipThumbHTML(id,+start,+end,label,true,thumb);
   },((+end)-(+start)+1)*1000);
 });
-function mediaHTML(url,kind,label,cls){
+function mediaHTML(url,kind,label,cls,thumb){
   if(!url)return"";
   if(kind==="video"){
     const yt=youtubeClip(url);
-    if(yt&&yt.end)return`<div class="media yt-clip" data-id="${yt.id}" data-start="${yt.start}" data-end="${yt.end}" data-label="${esc(label||"مقطع فيديو")}">${ytClipThumbHTML(yt.id,yt.start,yt.end,label,false)}</div>`;
+    if(yt&&yt.end)return`<div class="media yt-clip" data-id="${yt.id}" data-start="${yt.start}" data-end="${yt.end}" data-label="${esc(label||"مقطع فيديو")}" data-thumb="${esc(safeURL(thumb||""))}">${ytClipThumbHTML(yt.id,yt.start,yt.end,label,false,thumb)}</div>`;
     if(yt)return`<div class="media yt-clip"><iframe class="yt-clip-frame" src="${esc(yt.embed)}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
     const src=safeURL(url);if(!src)return"";
     return`<video class="media" controls src="${esc(src)}" aria-label="${label}"></video>`;}
@@ -491,7 +496,7 @@ function mediaHTML(url,kind,label,cls){
   if(!safeURL(url))return"";
   return`<img class="media ${cls||""}" src="${esc(safeURL(url))}" alt="${label}" loading="lazy">`;
 }
-function qMedia(q,prefix){const img=q[prefix+"Video"]?"":mediaHTML(q[prefix+"Image"],"image","صورة",(prefix==="q"&&q.type==="ai")?"ai-stylized":"");return img+mediaHTML(q[prefix+"Video"],"video","فيديو")+mediaHTML(q[prefix+"Audio"],"audio","صوت");}
+function qMedia(q,prefix){const img=q[prefix+"Video"]?"":mediaHTML(q[prefix+"Image"],"image","صورة",(prefix==="q"&&q.type==="ai")?"ai-stylized":"");return img+mediaHTML(q[prefix+"Video"],"video","فيديو","",q[prefix+"Image"])+mediaHTML(q[prefix+"Audio"],"audio","صوت");}
 
 // ── QR reveal (ولا كلمة) ─────────────────────────────────────────
 // ولا كلمة: الصورة/الاسم سرّيان — لا يظهران على شاشة السؤال أبداً،
