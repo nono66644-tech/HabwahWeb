@@ -513,8 +513,10 @@ $("#modal").addEventListener("click",e=>{if(e.target.id==="modal")closeModal();}
 
 function renderReveal(params){
   const name=params.get("name")||"",text=params.get("text")||"";
+  const found=(S.questions||[]).find(q=>q.answer===name&&q.text===text)||(S.questions||[]).find(q=>q.answer===name);
+  const img=params.get("img")||(found&&(found.aImage||found.qImage))||"";
   app.innerHTML=`<section class="reveal">
-    ${params.get("img")?`<img src="${esc(safeURL(params.get("img")))}" alt="${esc(name||text)}">`:""}
+    ${img?`<img src="${esc(safeURL(img))}" alt="${esc(name||text)}">`:""}
     ${mediaHTML(params.get("video"),"video","فيديو")}${mediaHTML(params.get("audio"),"audio","صوت")}
     ${name?`<div class="name">${esc(name)}</div>`:""}
     ${text?`<p class="qtext">${esc(text)}</p>`:""}
