@@ -7,6 +7,16 @@ const esc=(s)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":
 // javascript:/data:text/html/data:image/svg+xml script carriers).
 const safeURL=(u)=>{const v=String(u||"").trim();
   return /^(https?:\/\/|data:image\/(png|jpe?g|webp|gif);|data:video\/(mp4|webm);|data:audio\/[a-z0-9.+-]+;)/i.test(v)?v:"";};
+// Old ولا كلمة/وضح شوي seed images are inline SVG data URLs (emoji +
+// name). safeURL rightly blocks SVG src, so render those as a styled
+// card from the extracted text instead — never as raw markup.
+const secretCardParts=(u)=>{const v=String(u||"").trim();
+  if(!/^data:image\/svg\+xml/i.test(v))return null;
+  try{const svg=decodeURIComponent(v.slice(v.indexOf(",")+1));
+    const texts=[...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m=>m[1].trim()).filter(Boolean);
+    return texts.length?{emoji:texts[0],name:texts[1]||""}:null;}catch(e){return null;}};
+const secretCardHTML=(u,cls)=>{const p=secretCardParts(u);if(!p)return "";
+  return `<div class="media secret-card ${cls||""}" role="img" aria-label="${esc(p.name)}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;min-height:220px;border-radius:24px;background:linear-gradient(135deg,#2b1d6e,#0a7a5c);color:#fff;padding:1.2rem"><span style="font-size:7rem;line-height:1">${esc(p.emoji)}</span>${p.name?`<span style="font-size:2.2rem;font-weight:900">${esc(p.name)}</span>`:""}</div>`;};
 const uid=(p="id")=>p+"-"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const app=$("#app");
 let S=null;                 // persisted state
@@ -457,9 +467,11 @@ function mediaHTML(url,kind,label,cls){
     const src=safeURL(url);if(!src)return"";
     return`<video class="media" controls src="${esc(src)}" aria-label="${label}"></video>`;}
   if(kind==="audio")return`<audio controls src="${esc(safeURL(url))}" aria-label="${label}" style="display:block;margin:.8rem auto"></audio>`;
+  const card=secretCardHTML(url,cls);if(card)return card;
+  if(!safeURL(url))return"";
   return`<img class="media ${cls||""}" src="${esc(safeURL(url))}" alt="${label}" loading="lazy">`;
 }
-function qMedia(q,prefix){return mediaHTML(q[prefix+"Image"],"image","صورة",(prefix==="q"&&q.type==="ai")?"ai-stylized":"")+mediaHTML(q[prefix+"Video"],"video","فيديو")+mediaHTML(q[prefix+"Audio"],"audio","صوت");}
+function qMedia(q,prefix){const img=q[prefix+"Video"]?"":mediaHTML(q[prefix+"Image"],"image","صورة",(prefix==="q"&&q.type==="ai")?"ai-stylized":"");return img+mediaHTML(q[prefix+"Video"],"video","فيديو")+mediaHTML(q[prefix+"Audio"],"audio","صوت");}
 
 // ── QR reveal (ولا كلمة) ─────────────────────────────────────────
 // ولا كلمة: الصورة/الاسم سرّيان — لا يظهران على شاشة السؤال أبداً،
@@ -473,8 +485,10 @@ function isWalaQuestion(q,c){
 function revealURL(q){
   // الصورة السرية قد تكون محفوظة كصورة سؤال أو صورة إجابة
   const img=q.aImage||q.qImage||"";
+  const card=secretCardParts(img);
   const p=new URLSearchParams({reveal:"1",name:q.answer||q.name||"",text:q.text||"",
-    img:(/^https?:\/\//.test(img)&&img.length<300)?img:""});
+    img:(/^https?:\/\//.test(img)&&img.length<300)?img:"",
+    emoji:card?card.emoji:(q.emoji||"")});
   return location.href.split("#")[0].split("?")[0]+"?"+p.toString();
 }
 function qrImageURL(q,size){
@@ -515,8 +529,10 @@ function renderReveal(params){
   const name=params.get("name")||"",text=params.get("text")||"";
   const found=(S.questions||[]).find(q=>q.answer===name&&q.text===text)||(S.questions||[]).find(q=>q.answer===name);
   const img=params.get("img")||(found&&(found.aImage||found.qImage))||"";
+  const emoji=params.get("emoji")||(found&&found.emoji)||"";
+  const card=secretCardHTML(img)||(emoji&&!safeURL(img)?secretCardHTML("data:image/svg+xml;charset=utf-8,"+encodeURIComponent(`<svg><text>${emoji}</text><text>${name}</text></svg>`)):"");
   app.innerHTML=`<section class="reveal">
-    ${img?`<img src="${esc(safeURL(img))}" alt="${esc(name||text)}">`:""}
+    ${card||(safeURL(img)?`<img src="${esc(safeURL(img))}" alt="${esc(name||text)}">`:"")}
     ${mediaHTML(params.get("video"),"video","فيديو")}${mediaHTML(params.get("audio"),"audio","صوت")}
     ${name?`<div class="name">${esc(name)}</div>`:""}
     ${text?`<p class="qtext">${esc(text)}</p>`:""}
