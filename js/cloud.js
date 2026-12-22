@@ -38,6 +38,9 @@ const CODES_COLLECTION="habwah_codes";
 const PUBLIC_COLLECTION="habwah_public";
 const PUBLIC_DOC="content";
 const PUBLIC_KEY="habwah_public_content_v1";
+// Static public content served with the site (content.json) so
+// question reads never burn Firestore quota; bump on content update.
+const STATIC_CONTENT_VERSION=120;
 const SDK="https://www.gstatic.com/firebasejs/10.12.5/";
 const clone=(v)=>JSON.parse(JSON.stringify(v));
 const emailOf=(u)=>String((u&&u.email)||"").trim().toLowerCase();
@@ -263,6 +266,27 @@ const FirebaseAdapter={
       return this._public;
     this._publicPromise=(async()=>{
       try{
+        // Static content first: zero Firestore reads. Fall through
+        // to the Firestore public docs only if it is unavailable.
+        try{
+          const res=await fetch("content.json?v="+STATIC_CONTENT_VERSION,
+            {cache:"no-cache"});
+          if(res.ok){
+            const d=await res.json();
+            if(validPublic(d)&&d.questions.length){
+              this._publicFetchedAt=Date.now();
+              const next={categories:d.categories,questions:d.questions,
+                version:Number(d.version)||STATIC_CONTENT_VERSION,
+                updatedAtMillis:d.updatedAtMillis||null,source:"static",
+                hash:contentHash(d.categories,d.questions)};
+              const changed=!this._public||this._public.hash!==next.hash
+                ||this._public.version!==next.version;
+              this._public=next;writePublicCache(next);
+              this._publicMeta={status:"published",error:null,source:"static"};
+              return {content:next,changed};
+            }
+          }
+        }catch(e){/* static unavailable: Firestore fallback below */}
         await this._init();
         const d=await this._readPublic();
         this._publicFetchedAt=Date.now();
@@ -389,6 +413,7 @@ const FirebaseAdapter={
   },
   _schedulePublish(state){
     if(!this.isOwner)return;
+    if(this._public&&this._public.source==="static")return;
     clearTimeout(this._publishTimer);
     this._publishTimer=setTimeout(()=>{
       const live=(window.HabwahDB&&window.HabwahDB.state)||state;
