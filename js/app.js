@@ -1003,9 +1003,10 @@ function gameTopControls(opts){
     <button type="button" id="exitBoard"><span class="sj2-ico">⎋</span> الخروج</button>
   </nav>`;
 }
+function askConfirm(msg){return new Promise(res=>{const d=document.createElement("div");d.className="confirm-overlay";d.innerHTML=`<div class="confirm-box" role="alertdialog"><p>${esc(msg)}</p><div class="row" style="justify-content:center"><button class="btn-primary" id="cfYes">نعم، أكّد</button><button id="cfNo">إلغاء</button></div></div>`;document.body.appendChild(d);d.querySelector("#cfYes").onclick=()=>{d.remove();res(true)};d.querySelector("#cfNo").onclick=()=>{d.remove();res(false)};});}
 function bindGameTopControls(onBack){
-  const end=$("#endGame");if(end)end.onclick=()=>{
-    if(confirm("إنهاء اللعبة وعرض الفائز؟")){stopTimer();finishGame();}};
+  const end=$("#endGame");if(end)end.onclick=async()=>{
+    if(await askConfirm("إنهاء اللعبة وعرض الفائز؟")){stopTimer();finishGame();}};
   const back=$("#backBoardTop");if(back&&onBack)back.onclick=onBack;
   const exit=$("#exitBoard");if(exit)exit.onclick=()=>{stopTimer();nav("home");};
 }
@@ -1560,7 +1561,7 @@ function adminQuestions(){
     if(form.elements.itemsText)form.elements.itemsText.value=(q.items||[]).join("\n");
     $("#qFormTitle").textContent="✏️ تعديل سؤال";window.scrollTo(0,0);});
   $$("[data-qr-q]").forEach(b=>b.onclick=()=>showQR(S.questions.find(x=>x.id===b.dataset.qrQ)));
-  $$("[data-del-q]").forEach(b=>b.onclick=async()=>{if(!confirm("حذف هذا السؤال؟"))return;
+  $$("[data-del-q]").forEach(b=>b.onclick=async()=>{if(!await askConfirm("حذف هذا السؤال؟"))return;
     S.questions=S.questions.filter(x=>x.id!==b.dataset.delQ);await save();adminQuestions();});
 }
 function adminCategories(){
@@ -1585,7 +1586,7 @@ function adminCategories(){
     S.categories.push(f);await save();toast("تمت إضافة الفئة");adminCategories();};
   $$("[data-cat-qs]").forEach(b=>b.onclick=()=>{adminCat=b.dataset.catQs;adminTab="questions";renderAdmin();});
   $$("[data-del-cat]").forEach(b=>b.onclick=async()=>{
-    if(!confirm("حذف الفئة وكل أسئلتها؟"))return;
+    if(!await askConfirm("حذف الفئة وكل أسئلتها؟"))return;
     S.categories=S.categories.filter(c=>c.id!==b.dataset.delCat);
     S.questions=S.questions.filter(q=>q.categoryId!==b.dataset.delCat);
     await save();adminCategories();});
@@ -1597,7 +1598,7 @@ function parseBulk(raw,fallbackCat){
     return arr.map(r=>({category:r.category||r.categoryId||fallbackCat,points:+r.points||200,
       text:r.text||r.question||"",answer:r.answer||"",name:r.name||"",
       qImage:r.qImage||r.image||"",qVideo:r.qVideo||r.video||"",qAudio:r.qAudio||r.audio||"",
-      aImage:r.aImage||"",aVideo:r.aVideo||"",aAudio:r.aAudio||""})).filter(r=>r.text&&r.answer);}
+      aImage:r.aImage||"",aVideo:r.aVideo||"",aAudio:r.aAudio||"",letter:r.letter||"",type:r.type||"",items:r.items||[],kind:r.kind||""})).filter(r=>r.text&&r.answer);}
   // أسطر: فئة|نقاط|سؤال|إجابة|رابط صورة|اسم QR  (الفئة والنقاط اختيارية)
   return raw.split("\n").filter(l=>l.trim()&&!l.trim().startsWith("#")).map(line=>{const p=line.split("|").map(s=>s.trim());
     // صيغة Lovable: فئة | سؤال | إجابة | نقاط | صورة سؤال | صورة إجابة
@@ -1615,7 +1616,7 @@ async function importRows(rows){
   const seen=new Set(S.questions.map(q=>q.categoryId+"|"+q.text.trim()));
   for(const r of rows){
     let cat=S.categories.find(c=>c.id===r.category||c.name===r.category);
-    if(!cat){cat={id:uid("cat"),name:String(r.category||"فئة جديدة"),icon:"❓",image:""};S.categories.push(cat);}
+    if(!cat){cat={id:uid("cat"),name:String(r.category||"فئة جديدة"),icon:"❓",image:"",type:r.type||"standard"};S.categories.push(cat);}
     const key=cat.id+"|"+r.text.trim();
     if(seen.has(key)){skipped++;continue;}seen.add(key);
     S.questions.push({id:uid("q"),categoryId:cat.id,type:r.type||catType(cat),
@@ -1755,7 +1756,7 @@ function adminCodes(){
       try{await navigator.clipboard.writeText(b.dataset.copyCode);toast("تم نسخ الكود");}
       catch(e){toast(b.dataset.copyCode);}});
     $$("[data-del-shared]").forEach(b=>b.onclick=async()=>{
-      if(!confirm("حذف الكود غير المستخدم؟"))return;
+      if(!await askConfirm("حذف الكود غير المستخدم؟"))return;
       try{await HabwahDB.deleteSharedCode(b.dataset.delShared);toast("تم حذف الكود");loadShared();}
       catch(e){toast("تعذّر الحذف: "+(e.code||e.message));}});
     $$("[data-disable-shared]").forEach(b=>b.onclick=async()=>{
@@ -1779,7 +1780,7 @@ function adminCodes(){
   $("#actEnabled").onchange=async e=>{S.activation.enabled=e.target.checked;await save();
     toast(S.activation.enabled?"تم تفعيل شرط الكود المحلي":"أُلغي شرط الكود المحلي");};
   $$("[data-del-code]").forEach(b=>b.onclick=async()=>{
-    if(!confirm("حذف الكود المحلي؟"))return;
+    if(!await askConfirm("حذف الكود المحلي؟"))return;
     S.activation.codes=S.activation.codes.filter(c=>c.code!==b.dataset.delCode);
     await save();adminCodes();});
   $("#resetPlayed").onclick=async()=>{S.played=[];await save();toast("تم تصفير السجل");adminCodes();};
@@ -1807,7 +1808,7 @@ function adminReports(){
     setTimeout(()=>{const btn=document.querySelector(`[data-edit-q="${b.dataset.reportEdit}"]`);
       if(btn)btn.click();else toast("السؤال غير موجود (ربما حُذف)");},60);});
   const clear=$("#reportsClear");
-  if(clear)clear.onclick=async()=>{if(!confirm("مسح كل بلاغات VAR؟"))return;
+  if(clear)clear.onclick=async()=>{if(!await askConfirm("مسح كل بلاغات VAR؟"))return;
     S.reports=[];await save();renderAdmin();};
 }
 function adminCloud(){
@@ -1834,7 +1835,7 @@ function adminCloud(){
         data.activation={enabled:false,codes:[]};}
       S=data;HabwahDB.state=S;ensureState();await save();toast("تم استيراد النسخة الاحتياطية");renderAdmin();
     }catch(err){toast("فشل الاستيراد: "+err.message);}};
-  $("#resetBtn").onclick=async()=>{if(!confirm("استبدال كل البيانات بالتجريبية؟"))return;
+  $("#resetBtn").onclick=async()=>{if(!await askConfirm("استبدال كل البيانات بالتجريبية؟"))return;
     S=await HabwahDB.reset().then(()=>HabwahDB.state);toast("تمت الإعادة");renderAdmin();};
 }
 
