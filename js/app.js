@@ -137,7 +137,7 @@ function trialNoticeHTML(){
   if(bal&&bal>0)return `<div class="trial-badge credit" role="status">رصيد الألعاب: ${bal}</div>`;
   return `<div class="trial-badge used" role="status">انتهت اللعبة التجريبية المجانية — فعّل كود لعب للاستمرار</div>`;
 }
-function ensureState(){if(!S)return;S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];
+function ensureState(){if(!S)return;S.activation=S.activation||{enabled:false,codes:[]};S.played=S.played||[];S.playedPrints=S.playedPrints||[];
   // Keep lists inside Firestore-rules caps so saves never start failing.
   if(Array.isArray(S.history)&&S.history.length>100)S.history=S.history.slice(0,100);
   if(Array.isArray(S.played)&&S.played.length>4000)S.played=S.played.slice(-4000);
@@ -762,7 +762,7 @@ function setupCatCard(c){
       ${sel?`<span class="setup-check">✓</span><span class="setup-pick-team ${pickIdx<3?"t1":"t2"}">${pickLabel}</span>`:""}
       ${special?`<span class="setup-type-badge">${esc(SPECIAL_LABELS[catType(c)]||"خاصة")}</span>`:""}</span>
     <span class="setup-cat-strip">${esc(c.icon||"")} ${esc(c.name)}</span>
-    <span class="setup-cat-meta">${qsOf(c.id).length} سؤال · ${esc(c.group||"عامة")}</span>
+    <span class="setup-cat-meta">${qsOf(c.id).filter(q=>!isPlayed(q)).length} سؤال باقي لك · ${esc(c.group||"عامة")}</span>
   </button>`;
 }
 function renderSetup(){
@@ -839,22 +839,30 @@ function renderSetup(){
     if(setup.lifelines.length!==3)return toast("اختر 3 وسائل مساعدة");
     if(setup.teams.some(t=>!t.name.trim()))return toast("اكتب اسمي الفريقين");
     if(!gateCheck(setup.replay))return;
-    const lacking=setup.cats.filter(id=>qsOf(id).length<6);
-    if(lacking.length)return toast("فئات تحتاج 6 أسئلة على الأقل: "+lacking.map(id=>catById(id).name).join("، "));
+    const lacking=setup.cats.filter(id=>{const f=qsOf(id).filter(q=>!isPlayed(q));
+      return catType(catById(id))==="lista"?f.length<6:[200,400,600].some(pt=>f.filter(q=>q.points===pt).length<2);});
+    if(lacking.length)return toast("خلصت أسئلة هالفئات عندك وما تتكرر: "+lacking.map(id=>catById(id).name).join("، ")+" — اختر فئات ثانية");
     const btn=$("#startBtn");btn.disabled=true;btn.textContent="جارٍ التأكد من حسابك…";
     const started=await newGame();
     if(!started){btn.disabled=false;btn.textContent="ابدأ اللعب";}};
 }
+function qPrint(q){const norm=t=>String(t||"").replace(/[\u064B-\u0652\u0640]/g,"").replace(/[إأآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/[^\u0621-\u064Aa-zA-Z0-9 ]/g," ").replace(/\s+/g," ").trim().toLowerCase();return norm(q.text)+"|"+norm(q.answer);}
+function isPlayed(q){return S.played.includes(q.id)||(S.playedPrints||[]).includes(qPrint(q));}
 function pickQuestions(catId){
   ensureState();
   const all=qsOf(catId);
-  const fresh=all.filter(q=>!S.played.includes(q.id));
-  const pool=fresh.length>=6?fresh:all;const cells=[];
+  const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  // No repeats: prefer questions this account has never seen, per
+  // points tier. A question only returns after every question in
+  // its tier has been played.
+  // NEVER repeat: a played question is gone for this account,
+  // owner included, as if it does not exist.
+  const fresh=all.filter(q=>!isPlayed(q));
+  const cells=[];
   const ladder=catType(catById(catId))==="lista"?[3600,3600,3600,3600,3600,3600]:[200,200,400,400,600,600];
   ladder.forEach(points=>{
-    let i=pool.findIndex(q=>q.points===points&&!cells.some(c=>c.qid===q.id));
-    if(i<0)i=pool.findIndex(q=>!cells.some(c=>c.qid===q.id));
-    const q=pool[i];cells.push({qid:q.id,points,used:false});});
+    const pool=shuffle(fresh.filter(q=>q.points===points&&!cells.some(c=>c.qid===q.id)));
+    const q=pool[0];if(q)cells.push({qid:q.id,points,used:false});});
   return cells;
 }
 function qById(id){
@@ -906,7 +914,7 @@ async function newGame(){
   }else{
     setup.cats.forEach(id=>{game.board[id]=pickQuestions(id);});
   }
-  game.board&&Object.values(game.board).flat().forEach(c=>{if(!S.played.includes(c.qid))S.played.push(c.qid);});
+  game.board&&Object.values(game.board).flat().forEach(c=>{if(!S.played.includes(c.qid))S.played.push(c.qid);const qq=qById(c.qid);if(qq){const pr=qPrint(qq);if(!S.playedPrints.includes(pr))S.playedPrints.push(pr);}});
   S.currentGame=game;
   // Fail closed: signed-in non-owner game starts only after the
   // entitlement consumption is confirmed in Firestore. Local-only
@@ -1598,7 +1606,7 @@ function parseBulk(raw,fallbackCat){
     return arr.map(r=>({category:r.category||r.categoryId||fallbackCat,points:+r.points||200,
       text:r.text||r.question||"",answer:r.answer||"",name:r.name||"",
       qImage:r.qImage||r.image||"",qVideo:r.qVideo||r.video||"",qAudio:r.qAudio||r.audio||"",
-      aImage:r.aImage||"",aVideo:r.aVideo||"",aAudio:r.aAudio||"",letter:r.letter||"",type:r.type||"",items:r.items||[],kind:r.kind||""})).filter(r=>r.text&&r.answer);}
+      aImage:r.aImage||"",aVideo:r.aVideo||"",aAudio:r.aAudio||"",letter:r.letter||"",type:r.type||"",items:r.items||[],kind:r.kind||"",categoryImage:r.categoryImage||"",categoryIcon:r.categoryIcon||""})).filter(r=>r.text&&r.answer);}
   // أسطر: فئة|نقاط|سؤال|إجابة|رابط صورة|اسم QR  (الفئة والنقاط اختيارية)
   return raw.split("\n").filter(l=>l.trim()&&!l.trim().startsWith("#")).map(line=>{const p=line.split("|").map(s=>s.trim());
     // صيغة Lovable: فئة | سؤال | إجابة | نقاط | صورة سؤال | صورة إجابة
@@ -1613,11 +1621,12 @@ function parseBulk(raw,fallbackCat){
 }
 async function importRows(rows){
   let added=0,skipped=0;
-  const seen=new Set(S.questions.map(q=>q.categoryId+"|"+q.text.trim()));
+  const seen=new Set(S.questions.map(q=>q.categoryId+"|"+qPrint(q)));
   for(const r of rows){
     let cat=S.categories.find(c=>c.id===r.category||c.name===r.category);
-    if(!cat){cat={id:uid("cat"),name:String(r.category||"فئة جديدة"),icon:"❓",image:"",type:r.type||"standard"};S.categories.push(cat);}
-    const key=cat.id+"|"+r.text.trim();
+    if(!cat){cat={id:uid("cat"),name:String(r.category||"فئة جديدة"),icon:r.categoryIcon||"❓",image:r.categoryImage||"",type:r.type||"standard"};S.categories.push(cat);}
+    if(r.categoryImage&&!cat.image)cat.image=r.categoryImage;if(r.categoryIcon)cat.icon=r.categoryIcon;
+    const key=cat.id+"|"+qPrint(r);
     if(seen.has(key)){skipped++;continue;}seen.add(key);
     S.questions.push({id:uid("q"),categoryId:cat.id,type:r.type||catType(cat),
       items:r.items||[],letter:r.letter||"",kind:r.kind||"",missing:r.missing??-1,
