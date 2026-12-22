@@ -472,8 +472,9 @@ function isWalaQuestion(q,c){
 }
 function revealURL(q){
   // الصورة السرية قد تكون محفوظة كصورة سؤال أو صورة إجابة
-  const p=new URLSearchParams({reveal:"1",name:q.name||"",text:q.text||"",
-    img:q.qImage||q.aImage||"",video:q.qVideo||q.aVideo||"",audio:q.qAudio||q.aAudio||""});
+  const img=q.aImage||q.qImage||"";
+  const p=new URLSearchParams({reveal:"1",name:q.answer||q.name||"",text:q.text||"",
+    img:(/^https?:\/\//.test(img)&&img.length<300)?img:""});
   return location.href.split("#")[0].split("?")[0]+"?"+p.toString();
 }
 function qrImageURL(q,size){
