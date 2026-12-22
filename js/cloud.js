@@ -10,13 +10,12 @@
 window.HABWAH_CLOUD={
   provider:"firebase", // "local" | "firebase" | "supabase" | "vercel"
   firebase:{
-    apiKey:"AIzaSyD2QCD3fwX7245F-A8elK4O0F5ls61R5E0",
-    authDomain:"gen-lang-client-0073808069.firebaseapp.com",
-    projectId:"gen-lang-client-0073808069",
-    storageBucket:"gen-lang-client-0073808069.firebasestorage.app",
-    messagingSenderId:"717758533375",
-    appId:"1:717758533375:web:151f99e0c7ea85819b46ca",
-    databaseId:"ai-studio-android-4ca32e2b-bca0-4f89-9b4e-220b357a853a"
+    apiKey:"AIzaSyAXCqyN032mAN2V0-QHJMIQSgSGavP1rjc",
+    authDomain:"habwah-new.firebaseapp.com",
+    projectId:"habwah-new",
+    storageBucket:"habwah-new.firebasestorage.app",
+    messagingSenderId:"703998494602",
+    appId:"1:703998494602:web:7d999f188afc9b77d0aa73"
   },
   supabase:{url:"",anonKey:""},
   vercel:{apiBase:"/api"} // e.g. Vercel Functions + Postgres/KV/Blob
