@@ -30,6 +30,7 @@ const OWNER_COLLECTION="habwah_web";
 const OWNER_DOC="state";
 const USERS_COLLECTION="habwah_users";
 const CODES_COLLECTION="habwah_codes";
+const LISTA_COLLECTION="habwah_lista";
 // Global content: owner-published categories/questions every client
 // (guest, new, existing non-owner) reads. Owner admin edits must
 // reach everyone — per-user docs stay frozen by rules, so public
@@ -39,7 +40,7 @@ const PUBLIC_DOC="content";
 const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
-const STATIC_CONTENT_VERSION=121;
+const STATIC_CONTENT_VERSION=122;
 // Owner edits auto-publish to Firestore (version+1); clients load
 // static content.json first, then check the Firestore meta version
 // at most once per device per 6h and only fetch chunks if newer.
@@ -1034,6 +1035,32 @@ const FirebaseAdapter={
     });
     return {code:clean,games,creditGames:newCredit,redeemedCodes:newRedeemed};
   },
+
+  _listaRef(id){return this._sdk.fsMod.doc(this._db,LISTA_COLLECTION,String(id));},
+  async createListaRoom(data){
+    if(!this._sdk)await this._init();
+    const id=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
+    const room=Object.assign({},data,{v:1,seq:1,phase:"waiting",revealed:[],
+      judgeConnected:false,createdAt:Date.now(),updatedAt:Date.now()});
+    await this._sdk.fsMod.setDoc(this._listaRef(id),room);
+    return {id,room};
+  },
+  async listenListaRoom(id,cb){
+    if(!this._sdk)await this._init();
+    return this._sdk.fsMod.onSnapshot(this._listaRef(id),
+      snap=>cb(snap.exists()?snap.data():null),
+      err=>cb(null,err));
+  },
+  async updateListaRoom(id,patch){
+    if(!this._sdk)await this._init();
+    const {fsMod}=this._sdk,ref=this._listaRef(id);
+    await fsMod.runTransaction(this._db,async tx=>{
+      const snap=await tx.get(ref);
+      if(!snap.exists())throw new Error("lista-room-missing");
+      const cur=snap.data();
+      tx.update(ref,Object.assign({},patch,{seq:(cur.seq||0)+1,updatedAt:Date.now()}));
+    });
+  },
   async signOut(){
     if(!this._sdk){
       this.user=null;this.syncStatus="local";this.status="signed-out";
@@ -1112,6 +1139,9 @@ window.HabwahDB={
   async deleteSharedCode(code){return this.adapter.deleteSharedCode(code);},
   async disableSharedCode(code){return this.adapter.disableSharedCode(code);},
   async redeemSharedCode(code){return this.adapter.redeemSharedCode(code);},
+  async createListaRoom(d){return this.adapter.createListaRoom(d);},
+  async listenListaRoom(id,cb){return this.adapter.listenListaRoom(id,cb);},
+  async updateListaRoom(id,p){return this.adapter.updateListaRoom(id,p);},
   async signOut(){return this.adapter.signOut();}
 };
 window.addEventListener("habwah-auth",e=>{

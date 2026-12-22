@@ -540,6 +540,47 @@ function renderReveal(params){
     <button class="btn-ghost" data-nav="home">الرجوع لحبوة</button></section>`;
 }
 
+
+function renderJudge(roomId){
+  document.body.classList.add("game-mode");
+  app.innerHTML=`<section class="reveal judge"><h1>⚖️ حكم اللستة</h1>
+    <p class="muted" id="judgeStatus">جاري الاتصال بالمضيف…</p><div id="judgeBody"></div></section>`;
+  let room=null;
+  HabwahDB.listenListaRoom(roomId,async(r,err)=>{
+    if(err||!r){$("#judgeStatus").textContent="تعذّر الاتصال — تأكد من الرابط والإنترنت";return;}
+    room=r;
+    if(!room.judgeConnected)try{await HabwahDB.updateListaRoom(roomId,{judgeConnected:true});}catch(e){}
+    const revealed={};(room.revealed||[]).forEach(x=>revealed[x.i]=x);
+    $("#judgeStatus").textContent=room.phase==="waiting"?"✅ متصل كحكم — بانتظار بدء المضيف"
+      :room.phase==="ended"?"انتهى السؤال":"دور: "+room.teams[room.turn];
+    $("#judgeBody").innerHTML=`
+      <p class="qtext">${esc(room.text)}</p>
+      <p class="muted">${room.teams.map((n,i)=>esc(n)+": "+room.scores[i]).join(" · ")}</p>
+      <div class="lista-judge">${room.items.map((it,i)=>`
+        <button data-judge-reveal="${i}" class="${i>=8?"neg":""} ${revealed[i]?"on":""}"
+          ${revealed[i]||room.phase!=="playing"?"disabled":""}>
+          ${i+1}. ${esc(it)} <b>${LISTA_VALUES[i]>0?"+":""}${LISTA_VALUES[i]}</b></button>`).join("")}</div>
+      <div class="row" style="justify-content:center;margin-top:1rem">
+        <button class="btn-teal" id="judgeWrong" ${room.phase!=="playing"?"disabled":""}>الإجابة خاطئة وانتقال الدور</button>
+        <button id="judgeRevealAll" ${room.phase!=="playing"?"disabled":""}>إظهار كل الإجابات</button>
+        <button class="btn-ready" id="judgeEnd" ${room.phase!=="playing"?"disabled":""}>إنهاء السؤال</button>
+      </div>`;
+    const save=async(patch)=>{try{await HabwahDB.updateListaRoom(roomId,patch);}
+      catch(e){toast("تعذّر الإرسال — حاول مرة ثانية");}};
+    $$("[data-judge-reveal]").forEach(b=>b.onclick=()=>{
+      const i=+b.dataset.judgeReveal;
+      const scores=room.scores.slice();scores[room.turn]+=LISTA_VALUES[i];
+      save({revealed:[...(room.revealed||[]),{i,team:room.turn}],scores});});
+    const wrong=$("#judgeWrong");if(wrong)wrong.onclick=()=>
+      save({turn:1-room.turn,deadline:Date.now()+30000});
+    const all=$("#judgeRevealAll");if(all)all.onclick=()=>{
+      const scores=room.scores.slice();const rev=[...(room.revealed||[])];
+      room.items.forEach((_,i)=>{if(!revealed[i]){rev.push({i,team:room.turn});
+        scores[room.turn]+=LISTA_VALUES[i];}});
+      save({revealed:rev,scores});};
+    const end=$("#judgeEnd");if(end)end.onclick=()=>save({phase:"ended"});
+  }).catch(()=>{$("#judgeStatus").textContent="تعذّر الاتصال بالسحابة";});
+}
 // ── Navigation + History (device/browser back stays in the app) ──
 let histDepth=0;
 function nav(v,opts){
@@ -1085,7 +1126,8 @@ function initQState(q,c){
   const type=isWalaQuestion(q,c)?"wala":qType(q,c);
   qState={key,type,phase:"intro",value:current.points,blurLevel:0,
     order:(q.items||[]).map((_,i)=>i).sort(()=>Math.random()-.5),
-    started:false,checked:[],remaining:type==="wala"?90:type==="lista"?30:0};
+    started:false,checked:[],remaining:type==="wala"?90:type==="lista"?30:0,
+    listaRoom:null,listaPhase:"waiting",revealed:{},applied:{},judgeConnected:false,listaUnsub:null,listaError:"",listaTurn:null,deadline:0};
   if(type==="blur")qState.value=600;
   return qState;
 }
@@ -1107,6 +1149,74 @@ function startCountdown(total,denom){
     if(tp)tp.textContent=fmt(qState.remaining);
     if(fg){const circ=2*Math.PI*54;fg.style.strokeDashoffset=circ*(1-qState.remaining/denom);}
     if(qState.remaining<=0){stopTimer();toast("⏰ انتهى الوقت!");}},1000)};
+}
+
+const LISTA_VALUES=[100,200,300,400,500,600,700,800,-200,-300];
+function listaSlotsHTML(q,revealed){
+  return `<div class="lista-slots">${(q.items||[]).slice(0,10).map((it,i)=>{
+    const r=revealed&&revealed[i];
+    return `<div class="lista-slot ${i>=8?"neg":""} ${r?"on team"+r.team:""}">
+      <span class="lista-slot-num">${i+1}</span>
+      <span class="lista-slot-name">${r?esc(it):"؟؟؟"}</span>
+      <span class="lista-slot-val">${LISTA_VALUES[i]>0?"+":""}${LISTA_VALUES[i]}</span></div>`;}).join("")}</div>`;
+}
+function judgeURL(roomId){return location.href.split("#")[0].split("?")[0]+"?judge="+roomId;}
+function judgeQR(roomId,size){
+  try{const qr=qrcode(0,"M");qr.addData(judgeURL(roomId));qr.make();
+    const cell=Math.max(2,Math.floor((size||320)/(qr.getModuleCount()+8)));
+    return qr.createDataURL(cell,cell*4);}catch(e){return "";}
+}
+async function ensureListaRoom(q){
+  if(qState.listaRoom||qState.listaCreating)return;
+  qState.listaCreating=true;
+  try{
+    const {id}=await HabwahDB.createListaRoom({qid:q.id,text:q.text,
+      items:(q.items||[]).slice(0,10),teams:game.teams.map(t=>t.name),
+      scores:game.teams.map(t=>t.score),turn:game.turn,deadline:0});
+    qState.listaRoom=id;
+    qState.listaUnsub=await HabwahDB.listenListaRoom(id,(room,err)=>{
+      if(err||!room||!qState||qState.listaRoom!==id)return;
+      qState.judgeConnected=!!room.judgeConnected;
+      qState.listaPhase=room.phase;qState.deadline=room.deadline||0;
+      (room.revealed||[]).forEach(r=>{
+        qState.revealed[r.i]=r;
+        if(!qState.applied[r.i]){qState.applied[r.i]=1;
+          game.teams[r.team].score+=LISTA_VALUES[r.i];persistGame();}
+      });
+      if(room.phase==="playing"){
+        qState.started=true;
+        if(typeof room.turn==="number"&&room.turn!==game.turn){
+          game.turn=room.turn;persistGame();}
+        qState.remaining=Math.max(0,Math.ceil(((room.deadline||0)-Date.now())/1000))||30;
+      }
+      if(view==="question")renderQuestion();
+      if(room.phase==="ended"&&view==="question")nav("answer");
+    });
+  }catch(e){qState.listaError="تعذّر إنشاء غرفة الحكم — تأكد من الإنترنت أو العب يدوياً من هذه الشاشة.";}
+  qState.listaCreating=false;
+  if(view==="question")renderQuestion();
+}
+function listaManualReveal(q,i){
+  if(qState.revealed[i])return;
+  qState.revealed[i]={i,team:game.turn};
+  game.teams[game.turn].score+=LISTA_VALUES[i];persistGame();renderQuestion();
+}
+
+function startListaTimer(q){
+  stopTimer();
+  timer={sec:qState.remaining,running:true,mode:"down",phase:"lista",id:setInterval(async()=>{
+    if(!timer.running||!qState)return;
+    if(qState.deadline)qState.remaining=Math.max(0,Math.ceil((qState.deadline-Date.now())/1000));
+    else qState.remaining=Math.max(0,qState.remaining-1);
+    timer.sec=qState.remaining;
+    const tp=$("#timer");if(tp)tp.textContent=fmt(qState.remaining);
+    if(qState.remaining<=0&&qState.listaPhase==="playing"){
+      game.turn=1-game.turn;qState.deadline=Date.now()+30000;qState.remaining=30;
+      persistGame();toast("⏰ انتهى الوقت — الدور: "+game.teams[game.turn].name);
+      if(qState.listaRoom)try{await HabwahDB.updateListaRoom(qState.listaRoom,
+        {turn:game.turn,deadline:qState.deadline,scores:game.teams.map(t=>t.score)});}catch(e){}
+      if(view==="question")renderQuestion();
+    }},500)};
 }
 function specialBody(q,c){
   const t=qState.type;
@@ -1168,21 +1278,28 @@ function specialBody(q,c){
       <p class="muted">ما الحرف الناقص؟ وما الكلمة كاملة؟</p>${qMedia(q,"q")}`;
   }
   if(t==="lista"){
-    if(!qState.started)return `<div class="wala-card"><h2>📋 اللستة</h2>
+    if(!qState.started){
+      ensureListaRoom(q);
+      return `<div class="wala-card lista-intro"><h2>📋 اللستة</h2>
       <p class="qtext sj-q-text">${esc(q.text)}</p>
-      <p class="muted">عندكم 30 ثانية لذكر أكبر عدد من الإجابات الصحيحة — الخلية بـ3600 نقطة.
-      المضيف يعلّم على الإجابات الصحيحة أثناء اللعب.</p>
+      <p class="muted">اختاروا حكماً محايداً يمسح الباركود بجوالـه، وهو وحده يرى الإجابات ويكشفها.
+      10 خانات: +100 إلى +800 وخانتان سالبتان −200 و−300. لكل فريق 30 ثانية بالتناوب.</p>
+      ${qState.listaRoom?`<img class="qr qr-inline" src="${judgeQR(qState.listaRoom,300)}" alt="QR الحكم">
+      <p class="muted">${qState.judgeConnected?"✅ الحكم متصل — اضغط ابدأ":"⏳ بانتظار مسح الحكم للباركود…"}</p>`
+      :`<p class="muted">${esc(qState.listaError||"جاري إنشاء غرفة الحكم…")}</p>`}
       <div class="row" style="justify-content:center">
-        <button class="btn-ready" id="listaStart">▶️ ابدأ 30 ثانية</button>
+        <button class="btn-ready" id="listaStart" ${qState.judgeConnected?"":"disabled"}>▶️ ابدأ</button>
+        <button class="btn-teal" id="listaManual">اللعب يدوياً بدون حكم</button>
       </div></div>`;
-    return `<div class="wala-card lista-play"><h2>📋 اللستة — اذكروا بسرعة!</h2>
+    }
+    return `<div class="wala-card lista-play"><h2>📋 اللستة</h2>
       <p class="qtext sj-q-text">${esc(q.text)}</p>
-      ${ringHTML(qState.remaining,30,"عدّاد اللستة")}
-      <div class="lista-check">${(q.items||[]).map((it,i)=>`
-        <label class="lista-item ${qState.checked.includes(i)?"on":""}">
-          <input type="checkbox" data-lista-check="${i}" ${qState.checked.includes(i)?"checked":""}>
-          <span>${esc(it)}</span></label>`).join("")}</div>
-      <p class="muted">صح: <strong id="listaCount">${qState.checked.length}</strong> / ${(q.items||[]).length}</p></div>`;
+      <p class="muted">دور: <strong>${esc(game.teams[game.turn].name)}</strong> · ${qState.listaRoom?(qState.judgeConnected?"✅ الحكم متصل":"⏳ الحكم غير متصل"):"وضع يدوي"}</p>
+      ${listaSlotsHTML(q,qState.revealed)}
+      ${qState.listaRoom?"":`<div class="lista-manual">${(q.items||[]).slice(0,10).map((it,i)=>
+        `<button data-lista-reveal="${i}" ${qState.revealed[i]?"disabled":""}>${i+1}. ${esc(it)} (${LISTA_VALUES[i]>0?"+":""}${LISTA_VALUES[i]})</button>`).join("")}
+        <button class="btn-teal" id="listaWrong">الإجابة خاطئة وانتقال الدور</button></div>`}
+      </div>`;
   }
   return `<p class="qtext sj-q-text">${esc(q.text)}</p>${qMedia(q,"q")}`;
 }
@@ -1293,7 +1410,7 @@ function renderQuestion(){
   const reset=$("#timerReset");
   if(reset)reset.onclick=()=>{
     if(wala&&qState.phase==="playing"){renderQuestion();startCountdown(90);}
-    else if(t==="lista"&&qState.started){renderQuestion();startCountdown(30);}
+    else if(t==="lista"&&qState.started){qState.deadline=Date.now()+30000;qState.remaining=30;renderQuestion();startListaTimer(q);}
     else{startAnswerTimer(answerSeconds(),"answer");renderQuestion();}};
   const steal=$("#stealBtn");
   if(steal)steal.onclick=()=>{startAnswerTimer(10,"steal");renderQuestion();
@@ -1325,15 +1442,20 @@ function renderQuestion(){
       const[moved]=qState.order.splice(from,1);qState.order.splice(to,0,moved);renderQuestion();};});
   const pass=$("#passTurn");if(pass)pass.onclick=()=>{
     game.turn=1-game.turn;persistGame();toast("الدور الآن: "+game.teams[game.turn].name);renderQuestion();};
-  // اللستة (بدون QR — المضيف يعلّم على الإجابات)
-  const listaStart=$("#listaStart");if(listaStart)listaStart.onclick=()=>{
-    qState.started=true;renderQuestion();startCountdown(30);};
-  $$("[data-lista-check]").forEach(cb=>cb.onchange=()=>{
-    const i=+cb.dataset.listaCheck;
-    qState.checked=cb.checked?[...new Set([...qState.checked,i])]
-      :qState.checked.filter(x=>x!==i);
-    const el=$("#listaCount");if(el)el.textContent=qState.checked.length;
-    cb.closest(".lista-item").classList.toggle("on",cb.checked);});
+  // اللستة مع الحكم
+  const listaStart=$("#listaStart");if(listaStart)listaStart.onclick=async()=>{
+    qState.started=true;qState.listaPhase="playing";
+    qState.deadline=Date.now()+30000;qState.remaining=30;
+    if(qState.listaRoom)try{await HabwahDB.updateListaRoom(qState.listaRoom,
+      {phase:"playing",turn:game.turn,deadline:qState.deadline,
+       scores:game.teams.map(t=>t.score)});}catch(e){}
+    renderQuestion();startListaTimer(q);};
+  const listaManual=$("#listaManual");if(listaManual)listaManual.onclick=()=>{
+    qState.listaRoom=null;qState.started=true;qState.remaining=30;
+    renderQuestion();startListaTimer(q);};
+  $$("[data-lista-reveal]").forEach(b=>b.onclick=()=>listaManualReveal(q,+b.dataset.listaReveal));
+  const listaWrong=$("#listaWrong");if(listaWrong)listaWrong.onclick=()=>{
+    game.turn=1-game.turn;qState.remaining=30;persistGame();renderQuestion();startListaTimer(q);};
   $$("[data-use-life]").forEach(b=>b.onclick=()=>{const id=b.dataset.useLife;
     cur.usedLifelines.push(id);persistGame();
     if(id==="trap"||id==="deduct"){qState.trapBy=game.turn;
@@ -1346,7 +1468,7 @@ function renderQuestion(){
   // استئناف العدّاد عند العودة من شاشة الإجابة
   if(!timer.id&&qState.remaining>0){
     if(wala&&qState.phase==="playing")startCountdown(qState.remaining,90);
-    else if(t==="lista"&&qState.started)startCountdown(qState.remaining,30);}
+    else if(t==="lista"&&qState.started)startListaTimer(q);}
 }
 function answerSpecial(q,c){
   const t=qType(q,c);
@@ -1358,8 +1480,9 @@ function answerSpecial(q,c){
       <div><h3>الترتيب الصحيح</h3>${items.map((it,pos)=>
         `<p>${pos+1}. ${esc(it)}</p>`).join("")}</div></div>`;
   }
-  if(t==="lista")return `<div class="lista-answer-list">${(q.items||[]).map(it=>
-    `<span class="lista-answer-item">${esc(it)}</span>`).join("")}</div>`;
+  if(t==="lista"){const all={};(q.items||[]).slice(0,10).forEach((_,i)=>{
+      all[i]=(qState&&qState.revealed[i])||{i,team:0};});
+    return listaSlotsHTML(q,all);}
   if(t==="blur")return q.qImage?`<img class="media" src="${esc(q.qImage)}" alt="الصورة واضحة">`:"";
   if(t==="nodots")return `<p class="muted">النص الأصلي بالنقاط:</p>`;
   if(t==="wordtypes"){
@@ -1414,7 +1537,10 @@ function renderAnswer(){
 function award(teamIndex){
   const cell=game.board[current.catId][current.index];cell.used=true;
   const basePts=(qState&&qState.type==="blur")?qState.value:current.points;
-  if(teamIndex>=0){
+  if(qState&&qState.type==="lista"){
+    if(qState.listaUnsub)try{qState.listaUnsub();}catch(e){}
+    toast("انتهت اللستة — النقاط انحسبت أثناء اللعب");
+  }else if(teamIndex>=0){
     game.teams[teamIndex].score+=basePts;
     let msg=`+${basePts} لـ${game.teams[teamIndex].name}`;
     if(game.pitArmed&&teamIndex===game.turn){
@@ -2467,6 +2593,7 @@ function renderAccount(){
   document.addEventListener("visibilitychange",refreshPublic);
   renderAuth();headerPills();
   const params=new URLSearchParams(location.search);
+  if(params.get("judge")){view="judge";renderJudge(params.get("judge"));return;}
   if(params.get("reveal")){document.body.classList.add("game-mode");
     // Seed a home entry beneath the deep link: back → Habwah home
     try{history.replaceState({view:"home"},"",location.pathname);
