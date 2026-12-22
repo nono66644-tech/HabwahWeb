@@ -200,15 +200,20 @@ function codeRec(){if(!isOwner())return null;ensureState();
 function creditGames(){if(!S)return 0;ensureState();return Math.max(0,Number(S.creditGames)||0);}
 function balance(){const r=codeRec();const local=r?r.remaining:0;
   const total=creditGames()+local;return total>0?total:(r?0:null);}
-function gateCheck(replay){
+function gateCheck(){
   ensureState();
+  // Every NEW game start goes through this gate — including
+  // «العب مرة ثانية» and history replay. Replaying an old board
+  // is still a new game and must consume trial/credit/code.
+  // (Resuming an unfinished currentGame is different: that game
+  // was already paid for when it started.)
   // habwah.pages.dev requires sign-in before playing (user decision 2026-12-21);
   // the Vercel link keeps guest trial play.
-  if(!replay&&!currentUser()&&/(^|\.)pages\.dev$/i.test(location.hostname)){
+  if(!currentUser()&&/(^|\.)pages\.dev$/i.test(location.hostname)){
     openAuth("signup","سجّل دخولك أو أنشئ حسابك عشان تبدأ اللعب، ولعبتك التجريبية المجانية بانتظارك.");
     return false;
   }
-  if(replay||isOwner())return true;
+  if(isOwner())return true;
   const u=currentUser();
   if(trialLeft()>0&&u&&(u.providerIds||[]).includes("password")&&!u.emailVerified){
     openModal(`<h2>📧 أكّد بريدك أولاً</h2>
@@ -231,8 +236,8 @@ function gateCheck(replay){
   openActivation("انتهت لعبتك التجريبية المجانية. فعّل كود لعب أو اهدي نفسك كود من قسم الهدايا عشان تكمل اللعب.");
   return false;
 }
-function consumeGameCredit(replay){
-  if(replay||isOwner())return "owner";
+function consumeGameCredit(){
+  if(isOwner())return "owner";
   if(trialLeft()>0){
     S.trialGamesLeft=Math.max(0,(Number(S.trialGamesLeft)||0)-1);
     S.trial.gamesLeft=S.trialGamesLeft;S.trial.used=S.trialGamesLeft<=0;
@@ -281,7 +286,7 @@ function openPackages(gift){
 }
 function openActivation(msg){
   openModal(`<img class="hero-logo" src="assets/logo-orange.png" alt="حبوة"><h2>تفعيل حبوة</h2>
-  <p class="muted">${esc(msg||"أدخل كود التفعيل لبدء لعبة جديدة. إعادة الألعاب السابقة مجانية.")}</p>
+  <p class="muted">${esc(msg||"أدخل كود التفعيل لبدء لعبة جديدة. إعادة لعبة سابقة تستهلك لعبة من رصيدك مثل أي لعبة جديدة.")}</p>
   <input id="actCode" placeholder="HABWA-…" style="text-align:center" autocomplete="off">
   <div class="row" style="justify-content:center;margin-top:1rem">
   <button class="btn-primary" id="actBtn">تفعيل</button>
@@ -792,9 +797,9 @@ function renderHome(){
     <small>© حبوة — لعبة مسابقات عربية للجوال والتلفزيون</small>
   </section>
   </div>`;
-  const create=()=>{if(gateCheck(false))startSetup();};
+  const create=()=>{if(gateCheck())startSetup();};
   const themed=(ids,msg,filter)=>{
-    if(!gateCheck(false))return;
+    if(!gateCheck())return;
     const preset=(ids||[]).filter(id=>catById(id)&&qsOf(id).length>=6);
     startSetup(preset);
     if(filter&&setup){setup.filter=filter;renderSetup();}
@@ -809,7 +814,7 @@ function renderHome(){
         <div class="row" style="justify-content:center">
         <button class="btn-primary" id="tourStart">ابدأ البطولة</button>
         <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
-      $("#tourStart").onclick=()=>{closeModal();if(!gateCheck(false))return;
+      $("#tourStart").onclick=()=>{closeModal();if(!gateCheck())return;
         startSetup();if(setup){setup.gameName="بطولة حبوة";renderSetup();}};}
     else if(a==="ramadan")themed(["general","history","food"],"رمضانيات: اختر بقية فئاتك","خاصة");
     else if(a==="worldcup")themed(["football","general"],"كأس العالم: بدينا لك بكرة القدم، أكمل اختيار الفئات");
@@ -830,13 +835,14 @@ function renderHome(){
       <button class="btn-primary" id="explainCreate">العب بهذه الفئة</button>
       <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);
     $("#explainCreate").onclick=()=>{closeModal();
-      if(!gateCheck(false))return;startSetup(cat?[cat.id]:[]);};};
+      if(!gateCheck())return;startSetup(cat?[cat.id]:[]);};};
   const ao=$("#actOpen");if(ao)ao.onclick=openActivation;
 }
 
 // ── Setup ────────────────────────────────────────────────────────
 function startSetup(presetCats,replay,replayBoard){
-  setup={replay:!!replay,replayBoard:replayBoard||null,gameName:"",cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
+  setup={replay:!!replay,replayBoard:replayBoard||null,
+    replayCats:replay&&presetCats?[...presetCats]:null,gameName:"",cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
     filter:"الكل",search:"",
     teams:[{name:"الفريق الأول",players:""},{name:"الفريق الثاني",players:""}]};
   nav("setup");
@@ -927,8 +933,15 @@ function renderSetup(){
     if(setup.cats.length!==6)return toast("اختر 6 فئات أولاً");
     if(setup.lifelines.length!==3)return toast("اختر 3 وسائل مساعدة");
     if(setup.teams.some(t=>!t.name.trim()))return toast("اكتب اسمي الفريقين");
-    if(!gateCheck(setup.replay))return;
-    const lacking=setup.cats.filter(id=>{const f=qsOf(id).filter(q=>!isPlayed(q));
+    if(!gateCheck())return;
+    // Exact replay reuses its stored board, so fresh-question
+    // availability must not block it. If categories were changed
+    // in setup it is a normal new game and needs fresh questions.
+    const exactReplay=!!(setup.replay&&setup.replayBoard&&setup.replayCats
+      &&setup.cats.length===setup.replayCats.length
+      &&setup.cats.every(id=>setup.replayCats.includes(id)
+        &&Array.isArray(setup.replayBoard[id])&&setup.replayBoard[id].length));
+    const lacking=exactReplay?[]:setup.cats.filter(id=>{const f=qsOf(id).filter(q=>!isPlayed(q));
       return catType(catById(id))==="lista"?f.length<6:[200,400,600].some(pt=>f.filter(q=>q.points===pt).length<2);});
     if(lacking.length)return toast("خلصت أسئلة هالفئات عندك وما تتكرر: "+lacking.map(id=>catById(id).name).join("، ")+" — اختر فئات ثانية");
     const btn=$("#startBtn");btn.disabled=true;btn.textContent="جارٍ التأكد من حسابك…";
@@ -984,18 +997,25 @@ async function newGame(){
       score:0,lifelines:[...setup.lifelines],usedLifelines:[]})),
     board:{},turn:Math.random()<.5?0:1,pitArmed:false,finished:false};
   ensureState();
-  const creditKind=consumeGameCredit(setup.replay);
+  // Replay is a NEW game for entitlement purposes: it consumes
+  // trial/credit/code exactly like a fresh game (owner exempt).
+  const creditKind=consumeGameCredit();
+  if(!["trial","credit","code","owner"].includes(creditKind)){
+    // Fail closed even if entitlement changed after gateCheck
+    // (double tap / another tab / stale setup screen).
+    game=null;gateCheck();return false;
+  }
   game.trial=creditKind==="trial";
-  if(setup.replay&&setup.replayBoard){
-    // Replay = SAME questions as the original game, never fresh ones.
+  const exactReplay=!!(setup.replay&&setup.replayBoard&&setup.replayCats
+    &&setup.cats.length===setup.replayCats.length
+    &&setup.cats.every(id=>setup.replayCats.includes(id)
+      &&Array.isArray(setup.replayBoard[id])&&setup.replayBoard[id].length));
+  if(exactReplay&&creditKind!=="trial"){
+    // Paid/owner replay = SAME questions as the original game.
+    // A trial-funded start always gets the fixed trial questions,
+    // so a stored/imported paid board can never ride the trial.
     setup.cats.forEach(id=>{
-      game.board[id]=(setup.replayBoard[id]||[]).map(c=>({qid:c.qid,points:c.points,used:false}));
-      if(!game.board[id].length){const t=pickTrialQuestions(id);game.board[id]=t.cells;}});
-  }else if(setup.replay){
-    // Legacy history without a stored board: fixed trial questions.
-    game.trialQuestions={};
-    setup.cats.forEach(id=>{const t=pickTrialQuestions(id);
-      game.board[id]=t.cells;Object.assign(game.trialQuestions,t.fixed);});
+      game.board[id]=setup.replayBoard[id].map(c=>({qid:c.qid,points:c.points,used:false}));});
   }else if(game.trial){
     game.trialQuestions={};
     setup.cats.forEach(id=>{const t=pickTrialQuestions(id);
@@ -1008,7 +1028,7 @@ async function newGame(){
   // Fail closed: signed-in non-owner game starts only after the
   // entitlement consumption is confirmed in Firestore. Local-only
   // mode must never grant a game (trial would not persist).
-  if(currentUser()&&!isOwner()&&!setup.replay){
+  if(currentUser()&&!isOwner()){
     try{
       await HabwahDB.startGameCloud(creditKind);
     }catch(e){
@@ -1016,6 +1036,7 @@ async function newGame(){
       if(creditKind==="trial"){S.trialGamesLeft=Math.min(1,(Number(S.trialGamesLeft)||0)+1);
         S.trial.gamesLeft=S.trialGamesLeft;S.trial.used=S.trialGamesLeft<=0;}
       if(creditKind==="credit"){S.creditGames=(Number(S.creditGames)||0)+1;S.credit.games=S.creditGames;}
+      if(creditKind==="code"){const r=codeRec();if(r)r.remaining++;}
       S.currentGame=null;game=null;
       const used=e&&(e.code==="trial-used"||e.code==="no-credit"||e.code==="entitlement-mismatch");
       openModal(`<h2>⚠️ ما قدرنا نبدأ اللعبة</h2>
@@ -1722,7 +1743,7 @@ function renderWinner(){
       <p class="winner-score">${esc(t.score)}</p></article>`).join("")}</div>
     <div class="cta">${fsBtn()}<button class="btn-primary" id="againBtn">🔁 العب مرة ثانية</button>
     <button class="btn-ghost" data-nav="home">الخروج</button></div></section>`;
-  $("#againBtn").onclick=()=>startSetup(game.cats,true,game.board);
+  $("#againBtn").onclick=()=>{if(!gateCheck())return;startSetup(game.cats,true,game.board);};
 }
 
 
@@ -1775,7 +1796,7 @@ async function resumeCurrentGame(){
 
 // ── History ──────────────────────────────────────────────────────
 function renderHistory(){
-  app.innerHTML=`<div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button><h1 class="section-title">ألعابي</h1></div><p class="muted">تقدر تعيد أي لعبة لعبتها، بدون خصم من الرصيد</p>
+  app.innerHTML=`<div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button><h1 class="section-title">ألعابي</h1></div><p class="muted">إعادة أي لعبة تستهلك لعبة من التجريبية أو رصيدك مثل لعبة جديدة — الاستئناف للعبة الجارية بس بدون خصم</p>
   ${S.currentGame&&!S.currentGame.finished?`<section class="card"><strong>لعبة جارية</strong>
     <p class="muted">${(S.currentGame.teams||[]).map(t=>esc(t.name||"فريق")+" "+(Number(t.score)||0)).join(" × ")}</p>
     <button class="btn-primary" id="resumeBtn">▶️ استئناف</button></section>`:""}
@@ -1786,7 +1807,8 @@ function renderHistory(){
       <p class="muted">${new Date(h.date).toLocaleString("ar")} · الفائز: ${esc(h.winner)}</p>
       <button data-replay="${esc(h.id)}">🔁 إعادة لعب</button></article>`).join("")||'<p class="muted">لا ألعاب سابقة بعد</p>'}</div>`;
   const r=$("#resumeBtn");if(r)r.onclick=()=>resumeCurrentGame();
-  $$("[data-replay]").forEach(b=>b.onclick=()=>{const h=S.history.find(x=>x.id===b.dataset.replay);
+  $$("[data-replay]").forEach(b=>b.onclick=()=>{if(!gateCheck())return;
+    const h=S.history.find(x=>x.id===b.dataset.replay);if(!h)return;
     startSetup(h.cats.filter(id=>catById(id)),true,h.board||null);});
 }
 
