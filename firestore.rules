@@ -136,6 +136,54 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Global published content ──────────────────────────────────
+    // Owner-published categories/questions reach EVERY client
+    // (guests included — no sensitive data here, only game content
+    // already shipped in the client seed). Only the verified owner
+    // may write; version only moves forward.
+    match /habwah_public/{docId} {
+      // Sharded: 'content' is the meta doc (categories + chunk
+      // count, questions empty); 'chunk_1'..'chunk_N' hold question
+      // slices, each well under the 1MiB doc limit. Legacy inline
+      // questions in meta (chunks absent/0) remain valid.
+      function validMeta(d) {
+        return d.keys().hasOnly(['categories', 'questions', 'chunks',
+                                 'questionCount', 'version',
+                                 'updatedAt', 'updatedBy'])
+          && d.categories is list && d.categories.size() <= 200
+          && d.questions is list && d.questions.size() <= 10000
+          && (!('chunks' in d)
+              || (d.chunks is int && d.chunks >= 0 && d.chunks <= 100
+                  && (d.chunks == 0 || d.questions.size() == 0)))
+          && (!('questionCount' in d)
+              || (d.questionCount is int && d.questionCount >= 0
+                  && d.questionCount <= 10000))
+          && d.version is int && d.version >= 1
+          && d.updatedBy == request.auth.uid
+          && d.updatedAt == request.time;
+      }
+      function validChunk(d) {
+        return d.keys().hasOnly(['questions', 'version',
+                                 'updatedAt', 'updatedBy'])
+          && d.questions is list && d.questions.size() <= 1000
+          && d.version is int && d.version >= 1
+          && d.updatedBy == request.auth.uid
+          && d.updatedAt == request.time;
+      }
+      function isMeta() { return docId == 'content'; }
+      function isChunk() { return docId.matches('^chunk_[1-9][0-9]*$'); }
+      allow get: if isMeta() || isChunk();
+      allow list: if false;
+      allow create: if isOwner()
+        && ((isMeta() && validMeta(request.resource.data))
+            || (isChunk() && validChunk(request.resource.data)));
+      allow update: if isOwner()
+        && ((isMeta() && validMeta(request.resource.data)
+             && request.resource.data.version > resource.data.version)
+            || (isChunk() && validChunk(request.resource.data)));
+      allow delete: if isOwner() && (isMeta() || isChunk());
+    }
+
     // ── Shared activation codes ───────────────────────────────────
     match /habwah_codes/{code} {
       // Single-doc get for signed-in users (redeem check); listing
@@ -159,6 +207,47 @@ service cloud.firestore {
              .hasOnly(['status', 'redeemedBy', 'redeemedEmail', 'redeemedAt'])
       );
       allow delete: if isOwner();
+    }
+
+
+    // ── اللستة judge rooms (QR) ───────────────────────────────────
+    // Random 128-bit room id is the capability; judge/host may be
+    // guests. No listing. Shape + monotonic seq validated; rooms are
+    // single-question and short-lived by design.
+    match /habwah_lista/{roomId} {
+      function validLista(d) {
+        return d.keys().hasOnly(['v','seq','phase','revealed','judgeConnected',
+          'createdAt','updatedAt','qid','text','items','teams','scores','turn','deadline'])
+          && d.v == 1 && d.seq is int && d.seq >= 1
+          && d.phase in ['waiting','playing','ended']
+          && d.revealed is list && d.revealed.size() <= 10
+          && d.judgeConnected is bool
+          && d.createdAt is int && d.updatedAt is int
+          && d.qid is string && d.qid.size() <= 80
+          && d.text is string && d.text.size() <= 300
+          && d.items is list && d.items.size() == 10
+          && d.teams is list && d.teams.size() == 2
+          && d.scores is list && d.scores.size() == 2
+          && d.turn in [0,1]
+          && d.deadline is int;
+      }
+      allow get: if roomId.matches('^[a-f0-9]{32}$');
+      allow list: if false;
+      allow create: if roomId.matches('^[a-f0-9]{32}$')
+        && validLista(request.resource.data)
+        && request.resource.data.seq == 1
+        && request.resource.data.phase == 'waiting'
+        && request.resource.data.revealed.size() == 0;
+      allow update: if roomId.matches('^[a-f0-9]{32}$')
+        && validLista(request.resource.data)
+        && request.resource.data.seq == resource.data.seq + 1
+        && request.resource.data.qid == resource.data.qid
+        && request.resource.data.text == resource.data.text
+        && request.resource.data.items == resource.data.items
+        && request.resource.data.teams == resource.data.teams
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.revealed.size() >= resource.data.revealed.size();
+      allow delete: if false;
     }
 
     match /{document=**} {
