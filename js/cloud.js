@@ -107,11 +107,44 @@ function readLocal(key){
 function writeLocal(key,state){
   try{localStorage.setItem(key,JSON.stringify(state));return true;}catch(e){return false;}
 }
+function validQuestion(q){
+  return !!q&&typeof q.id==="string"&&typeof q.categoryId==="string";
+}
 function validPublic(d){
-  return !!d&&Array.isArray(d.categories)&&Array.isArray(d.questions)
-    &&d.categories.length<=100&&d.questions.length<=3000
+  // Meta doc (sharded: questions in chunk docs, questions:[] here)
+  // or legacy single doc (questions inline, no chunks field).
+  if(!d||!Array.isArray(d.categories)||!Array.isArray(d.questions))return false;
+  const chunks=d.chunks===undefined?0:d.chunks;
+  if(!Number.isInteger(chunks)||chunks<0||chunks>100)return false;
+  if(d.questionCount!==undefined
+     &&(!Number.isInteger(d.questionCount)||d.questionCount<0
+        ||d.questionCount>10000))return false;
+  return d.categories.length<=200&&d.questions.length<=10000
+    &&(chunks===0||d.questions.length===0)
     &&d.categories.every(c=>c&&typeof c.id==="string"&&typeof c.name==="string")
-    &&d.questions.every(q=>q&&typeof q.id==="string"&&typeof q.categoryId==="string");
+    &&d.questions.every(validQuestion);
+}
+function validChunk(d){
+  return !!d&&Array.isArray(d.questions)&&d.questions.length<=1000
+    &&d.questions.every(validQuestion);
+}
+// Split questions into chunks whose serialized JSON stays under
+// ~700KB (Firestore doc limit is 1MiB), max 1000 questions each.
+const CHUNK_MAX_BYTES=700*1024;
+function byteLen(str){
+  try{return new TextEncoder().encode(str).length;}
+  catch(e){return unescape(encodeURIComponent(str)).length;}
+}
+function splitQuestions(questions){
+  const chunks=[];let cur=[],size=2;
+  for(const q of questions){
+    const qSize=byteLen(JSON.stringify(q))+1;
+    if(cur.length&&(size+qSize>CHUNK_MAX_BYTES||cur.length>=1000)){
+      chunks.push(cur);cur=[];size=2;}
+    cur.push(q);size+=qSize;
+  }
+  if(cur.length||!chunks.length)chunks.push(cur);
+  return chunks;
 }
 function contentHash(categories,questions){
   const s=JSON.stringify([categories,questions]);let h=5381;
@@ -171,6 +204,32 @@ const FirebaseAdapter={
       hash:p.hash||null},this._publicMeta||{});
   },
   _publicRef(){return this._sdk.fsMod.doc(this._db,PUBLIC_COLLECTION,PUBLIC_DOC);},
+  _chunkRef(i){return this._sdk.fsMod.doc(this._db,PUBLIC_COLLECTION,"chunk_"+i);},
+  // Read meta + all chunks, assembled. Returns null if unpublished,
+  // throws/returns {invalid:true} on malformed content.
+  async _readPublic(){
+    const snap=await this._sdk.fsMod.getDoc(this._publicRef());
+    if(!snap.exists())return null;
+    const d=snap.data();
+    if(!validPublic(d))return {invalid:true};
+    let questions=d.questions;
+    const chunks=d.chunks||0;
+    if(chunks>0){
+      const snaps=await Promise.all(
+        Array.from({length:chunks},(_,i)=>
+          this._sdk.fsMod.getDoc(this._chunkRef(i+1))));
+      questions=[];
+      for(const cs of snaps){
+        if(!cs.exists()||!validChunk(cs.data()))return {invalid:true};
+        questions=questions.concat(cs.data().questions);
+      }
+      if(questions.length>10000)return {invalid:true};
+      if(d.questionCount!==undefined&&questions.length!==d.questionCount)
+        return {invalid:true};
+    }
+    return {categories:d.categories,questions,version:Number(d.version)||0,
+      chunks,updatedAt:d.updatedAt};
+  },
   _frozenKey(user){return user?user.uid:"guest";},
   _captureFrozen(user,state){
     if(!state||isOwnerUser(user))return;
@@ -205,15 +264,13 @@ const FirebaseAdapter={
     this._publicPromise=(async()=>{
       try{
         await this._init();
-        const snap=await this._sdk.fsMod.getDoc(this._publicRef());
+        const d=await this._readPublic();
         this._publicFetchedAt=Date.now();
-        if(snap.exists()&&validPublic(snap.data())){
-          const d=snap.data();
+        if(d&&!d.invalid){
           const millis=d.updatedAt&&typeof d.updatedAt.toMillis==="function"
-            ?d.updatedAt.toMillis()
-            :(typeof d.updatedAtMillis==="number"?d.updatedAtMillis:null);
+            ?d.updatedAt.toMillis():null;
           const next={categories:d.categories,questions:d.questions,
-            version:Number(d.version)||0,updatedAtMillis:millis,
+            version:d.version,updatedAtMillis:millis,
             hash:contentHash(d.categories,d.questions)};
           const changed=!this._public||this._public.hash!==next.hash
             ||this._public.version!==next.version;
@@ -221,7 +278,7 @@ const FirebaseAdapter={
           this._publicMeta={status:"published",error:null};
           return {content:next,changed};
         }
-        if(!snap.exists()){
+        if(!d){
           // Never published yet (or removed): seed fallback.
           const changed=!!this._public;
           this._public=null;writePublicCache(null);
@@ -271,20 +328,21 @@ const FirebaseAdapter={
       await this._init();
       const categories=clone(state.categories||[]);
       const questions=clone(state.questions||[]);
-      if(categories.length>100||questions.length>3000)
+      if(categories.length>200||questions.length>10000)
         throw Object.assign(new Error("content-too-large"),
           {code:"content-too-large"});
       const hash=contentHash(categories,questions);
-      let version=0;
+      let version=0,oldChunks=0;
       try{
-        const snap=await this._sdk.fsMod.getDoc(this._publicRef());
-        if(snap.exists()){
-          const d=snap.data();version=Number(d.version)||0;
-          if(!force&&validPublic(d)
-             &&contentHash(d.categories,d.questions)===hash){
-            this._public={categories:d.categories,questions:d.questions,
-              version,updatedAtMillis:d.updatedAt&&d.updatedAt.toMillis
-                ?d.updatedAt.toMillis():null,hash};
+        const existing=await this._readPublic();
+        if(existing&&!existing.invalid){
+          version=existing.version;oldChunks=existing.chunks||0;
+          if(!force
+             &&contentHash(existing.categories,existing.questions)===hash){
+            this._public={categories:existing.categories,
+              questions:existing.questions,version,
+              updatedAtMillis:existing.updatedAt&&existing.updatedAt.toMillis
+                ?existing.updatedAt.toMillis():null,hash};
             writePublicCache(this._public);
             this._publicMeta={status:"published",error:null};
             this._emit({publicMeta:this.publicMeta});
@@ -295,10 +353,25 @@ const FirebaseAdapter={
         if(e&&e.code==="permission-denied")throw e; // rules not live yet
         console.warn("Habwah public version read:",e);
       }
-      await this._sdk.fsMod.setDoc(this._publicRef(),{
-        categories,questions,version:version+1,
+      // Sharded publish: chunk docs first (each <700KB), then the
+      // meta doc pointing at them. Readers only follow meta, so a
+      // publish interrupted before meta never exposes a half set
+      // under a new version.
+      const parts=splitQuestions(questions);
+      const stamp={version:version+1,
         updatedAt:this._sdk.fsMod.serverTimestamp(),
-        updatedBy:this.user.uid});
+        updatedBy:this.user.uid};
+      for(let i=0;i<parts.length;i++)
+        await this._sdk.fsMod.setDoc(this._chunkRef(i+1),
+          Object.assign({questions:parts[i]},stamp));
+      await this._sdk.fsMod.setDoc(this._publicRef(),Object.assign({
+        categories,questions:[],chunks:parts.length,
+        questionCount:questions.length},stamp));
+      // Best-effort cleanup of stale chunks from a larger publish.
+      for(let i=parts.length+1;i<=oldChunks;i++){
+        try{await this._sdk.fsMod.deleteDoc(this._chunkRef(i));}
+        catch(e){console.warn("Habwah stale chunk cleanup:",e);}
+      }
       this._public={categories,questions,version:version+1,
         updatedAtMillis:Date.now(),hash};
       this._publicFetchedAt=Date.now();

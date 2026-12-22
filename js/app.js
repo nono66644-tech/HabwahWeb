@@ -1108,8 +1108,7 @@ function specialBody(q,c){
     return `<p class="qtext">${esc(q.text)}</p>
       <p class="muted">الإجابة تبدأ بحرف <strong class="letters-first">${esc(first)}</strong></p>
       <div class="letters-diamond" aria-label="حروف اللغة العربية">${AR_LETTERS.map(ch=>
-        `<span class="letter-tile ${ch===first?"highlight":""}"><i><b>${ch}</b></i></span>`).join("")}</div>
-      ${qMedia(q,"q")}`;
+        `<span class="letter-tile ${ch===first?"highlight":""}"><i><b>${ch}</b></i></span>`).join("")}</div>`;
   }
   if(t==="blur"){
     const levels=[{blur:22,value:600},{blur:12,value:400},{blur:5,value:200}];
