@@ -100,10 +100,34 @@ function normalizeEntitlements(state,user){
   state.trial={used:state.trialGamesLeft<=0,gamesLeft:state.trialGamesLeft};
   state.credit={games:state.creditGames};
   state.activation={enabled:false,codes:[]};
-  if(Array.isArray(state.history))state.history=state.history.slice(0,100);
-  if(Array.isArray(state.played))state.played=state.played.slice(-4000);
-  if(Array.isArray(state.reports))state.reports=state.reports.slice(0,100);
+  // Rules consistent() type-checks these lists when present; a
+  // malformed local cache must not make every cloud write fail.
+  state.history=Array.isArray(state.history)?state.history.slice(0,100):[];
+  state.played=Array.isArray(state.played)?state.played.slice(-4000):[];
+  state.playedPrints=Array.isArray(state.playedPrints)
+    ?state.playedPrints.slice(-4000):[];
+  state.reports=Array.isArray(state.reports)?state.reports.slice(0,100):[];
+  if(!Array.isArray(state.categories)||!Array.isArray(state.questions)){
+    state.categories=clone(window.HABWAH_SEED.categories);
+    state.questions=clone(window.HABWAH_SEED.questions);
+  }
+  if(!state.profile||typeof state.profile!=="object"||Array.isArray(state.profile))
+    state.profile=profileFromUser(user);
+  if(state.currentGame===undefined)state.currentGame=null;
   return state;
+}
+// A brand-new habwah_users/{uid} doc must pass rules validCreate():
+// seed-sized content (<=25 categories / <=200 questions — NEVER the
+// public overlay, currently 35/1128), credit 0, no redeemed codes.
+// Used on every path that may create the doc (first load, trial
+// start, sync retry) so a missing doc can always be created.
+function makeCreateValid(state,user){
+  if(!state||isOwnerUser(user))return state;
+  state.categories=clone(window.HABWAH_SEED.categories);
+  state.questions=clone(window.HABWAH_SEED.questions);
+  state.creditGames=0;state.credit={games:0};
+  state.redeemedCodes=[];
+  return normalizeEntitlements(state,user);
 }
 function cacheKeyForUser(user){
   if(!user)return GUEST_KEY;
@@ -261,7 +285,13 @@ const FirebaseAdapter={
   _stripOverlay(snapshot,user){
     if(!snapshot||isOwnerUser(user))return snapshot;
     const f=this._frozen[this._frozenKey(user)];
-    if(f){snapshot.categories=clone(f.categories);snapshot.questions=clone(f.questions);}
+    // A frozen baseline identical to the public overlay is
+    // contamination (overlay captured as if it were the doc's own
+    // content): writing it back breaks validCreate caps and the
+    // content freeze. Seed content is the safe baseline instead.
+    const contaminated=f&&this._public
+      &&contentHash(f.categories,f.questions)===this._public.hash;
+    if(f&&!contaminated){snapshot.categories=clone(f.categories);snapshot.questions=clone(f.questions);}
     else if(this._public){
       // No frozen baseline known: seed content is the only safe
       // create-valid content (caps 25/200 in rules validCreate).
@@ -604,23 +634,12 @@ const FirebaseAdapter={
         // owner data.
         initial=local||seedState(user,this._pendingProfile);
         initial=this._applyPendingProfile(initial,user);
-        // First cloud doc: local cache must never mint credit/codes
-        // (tampered localStorage before first sync gains nothing).
-        initial.creditGames=0;initial.credit={games:0};
-        initial.redeemedCodes=[];
+        // First cloud doc must pass validCreate: seed-sized content
+        // (never the public overlay), no minted credit/codes from a
+        // tampered local cache. Trial entitlement is preserved.
         initial.trialGamesLeft=Math.min(1,Math.max(0,
           Number(initial.trialGamesLeft??(initial.trial&&initial.trial.gamesLeft))||0));
-        initial.trial={used:initial.trialGamesLeft<=0,gamesLeft:initial.trialGamesLeft};
-        initial.activation={enabled:false,codes:[]};
-        // First doc must satisfy validCreate caps; a cached public
-        // overlay is not this account's frozen content.
-        await waitPublic();
-        if(initial.categories.length>25||initial.questions.length>200
-           ||(this._public&&contentHash(initial.categories,initial.questions)
-              ===this._public.hash)){
-          initial.categories=clone(window.HABWAH_SEED.categories);
-          initial.questions=clone(window.HABWAH_SEED.questions);
-        }
+        makeCreateValid(initial,user);
       }
       this._captureFrozen(user,initial);
       writeLocal(key,initial);
@@ -649,6 +668,13 @@ const FirebaseAdapter={
       this.syncStatus=denied?"local-only":"offline";
       this.status=denied?"local-only":"signed-in";
       const fallback=local||seedState(user,this._pendingProfile);
+      // Overlay-sized local content is not this account's frozen
+      // baseline; capturing it would poison every later write.
+      if(!isOwnerUser(user)
+         &&(fallback.categories.length>25||fallback.questions.length>200)){
+        fallback.categories=clone(window.HABWAH_SEED.categories);
+        fallback.questions=clone(window.HABWAH_SEED.questions);
+      }
       this._captureFrozen(user,fallback);
       writeLocal(key,fallback);
       await waitPublic();
@@ -783,6 +809,23 @@ const FirebaseAdapter={
             this._emit({state});
             return true;
           }
+          // No cloud doc yet (first sync was denied/deferred):
+          // create it now with a validCreate-safe snapshot instead
+          // of failing forever. Only when no credit/codes would be
+          // lost — a create can never carry minted credit.
+          const localCredit=typeof state.creditGames==="number"
+            ?state.creditGames:0;
+          if(!snap.exists()&&localCredit===0
+             &&!(Array.isArray(state.redeemedCodes)&&state.redeemedCodes.length)){
+            const fresh=makeCreateValid(clone(state),user);
+            this._captureFrozen(user,fresh);
+            await this._push(fresh,user);
+            this.syncStatus="synced";this.status="signed-in";
+            writeLocal(cacheKeyForUser(user),clone(fresh));
+            this._applyOverlay(state,user);
+            this._emit({state});
+            return true;
+          }
         }catch(e2){console.warn("Habwah syncNow reconcile failed:",e2);}
         const denied=e1&&e1.code==="permission-denied";
         this.syncStatus=denied?"local-only":"offline";
@@ -828,10 +871,15 @@ const FirebaseAdapter={
           this._captureFrozen(user,snapshot);
           normalizeEntitlements(snapshot,user);
         }else{
-          // First doc created by starting the trial: validCreate
-          // requires credit 0 / no redeemed codes (snapshot has both).
+          // First doc created by starting the trial: force a
+          // validCreate-safe snapshot (seed content, credit 0, no
+          // redeemed codes) — the live state carries the public
+          // overlay (35 categories/1128 questions), which rules
+          // reject on create.
           if(kind!=="trial"||snapshot.trialGamesLeft!==0)
             throw Object.assign(new Error("state-not-ready"),{code:"state-not-ready"});
+          makeCreateValid(snapshot,user);
+          this._captureFrozen(user,snapshot);
         }
         tx.set(ref,Object.assign(snapshot,{
           updatedAt:fsMod.serverTimestamp(),updatedBy:user.uid}));
