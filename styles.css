@@ -40,7 +40,13 @@ main{max-width:1280px;margin:0 auto;padding:1.4rem 1.1rem 7rem}
 .yt-clip-btn{position:absolute;inset:0;width:100%;height:100%;padding:0;border-radius:0;background:#000;display:block}
 .yt-clip-btn img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.85}
 .yt-clip-play{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-weight:900;font-size:clamp(1.2rem,4vw,2rem);text-shadow:0 2px 14px rgba(0,0,0,.9);background:radial-gradient(circle at center,rgba(0,0,0,.15),rgba(0,0,0,.55))}
-.yt-clip-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+/* Crop YouTube's own chrome out of view: the player centres the
+   video inside a taller iframe, so making the frame 170% tall and
+   shifting it up 35% pushes the title/channel overlay (top) and
+   the logo/share/related overlay (bottom) outside the clipped
+   container — they can never reveal the answer. The scene itself
+   stays fully visible, centred, at the container's 16:9 size. */
+.yt-clip-frame{position:absolute;left:0;top:-35%;width:100%;height:170%;border:0;background:#000}
 .yt-clip-shield{position:absolute;inset:0;z-index:2}
 .yt-clip-stop{position:absolute;z-index:3;bottom:.6rem;inset-inline-end:.6rem;padding:.35rem .9rem;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;font-weight:800}
 .winner{text-align:center;padding:3rem 1rem}.trophy{font-size:6rem}.winner h1{font-size:clamp(2.4rem,7vw,4.5rem)}
