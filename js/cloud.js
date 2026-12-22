@@ -39,7 +39,7 @@ const PUBLIC_DOC="content";
 const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
-const STATIC_CONTENT_VERSION=120;
+const STATIC_CONTENT_VERSION=121;
 // Owner edits auto-publish to Firestore (version+1); clients load
 // static content.json first, then check the Firestore meta version
 // at most once per device per 6h and only fetch chunks if newer.
