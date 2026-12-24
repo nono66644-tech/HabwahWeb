@@ -6,7 +6,9 @@ const esc=(s)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":
 // Only http(s) and raster/media data URLs may render as src (blocks
 // javascript:/data:text/html/data:image/svg+xml script carriers).
 const safeURL=(u)=>{const v=String(u||"").trim();
-  return /^(https?:\/\/|data:image\/(png|jpe?g|webp|gif);|data:video\/(mp4|webm);|data:audio\/[a-z0-9.+-]+;)/i.test(v)?v:"";};
+  // Relative assets/ paths are the Android bundle's localised image
+  // URLs (sync-www.py); without this they rendered as broken images.
+  return !v.includes("..")&&/^(https?:\/\/|assets\/[a-z0-9._\-\/]+$|data:image\/(png|jpe?g|webp|gif);|data:video\/(mp4|webm);|data:audio\/[a-z0-9.+-]+;)/i.test(v)?v:"";};
 // Old ولا كلمة/وضح شوي seed images are inline SVG data URLs (emoji +
 // name). safeURL rightly blocks SVG src, so render those as a styled
 // card from the extracted text instead — never as raw markup.
