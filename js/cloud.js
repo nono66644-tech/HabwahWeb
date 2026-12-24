@@ -40,7 +40,7 @@ const PUBLIC_DOC="content";
 const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
-const STATIC_CONTENT_VERSION=139;
+const STATIC_CONTENT_VERSION=140;
 // One-time owner migration, revision 125: static v128 rewrites
 // the four newest categories' image URLs to habwah.pages.dev
 // (their assets were never uploaded to Vercel), so the owner doc
@@ -52,9 +52,9 @@ const STATIC_CONTENT_VERSION=139;
 // tracks the static/published version separately. After the
 // stamp, owner edits/deletions behave normally and the static
 // v128 release is never re-applied over them.
-const OWNER_EXACT_CONTENT_VERSION=131; // migration revision > prior stamp 128
-const OWNER_EXACT_STATIC_VERSION=139; // static release applied exactly
-const OWNER_PUBLISH_VERSION_FLOOR=140; // strictly greater than prior floor 134
+const OWNER_EXACT_CONTENT_VERSION=1000; // v140 repair: above any live stamp (131)
+const OWNER_EXACT_STATIC_VERSION=140; // static release applied exactly
+const OWNER_PUBLISH_VERSION_FLOOR=141; // force-publish overwrites stale overlay
 // Owner edits auto-publish to Firestore (version+1); clients load
 // static content.json first, then check the Firestore meta version
 // at most once per device per 6h and only fetch chunks if newer.
@@ -67,6 +67,24 @@ function publicCheckDue(){
 }
 function markPublicCheck(){
   try{localStorage.setItem(PUBLIC_CHECK_KEY,String(Date.now()));}catch(e){}
+}
+// A Firestore overlay only supersedes the bundled static release if
+// it was published AFTER that release. An owner publish made from a
+// stale owner doc (old content, higher version number) predates the
+// static release timestamp and must never outrank it; genuine owner
+// edits published after the release still win normally.
+function overlaySupersedesStatic(overlay,staticPub){
+  if(!overlay||!staticPub)return false;
+  if((Number(overlay.version)||0)<=(Number(staticPub.version)||0))return false;
+  const oTs=Number(overlay.updatedAtMillis)||0;
+  const sTs=Number(staticPub.updatedAtMillis)||0;
+  if(!sTs)return true;
+  return oTs>sTs;
+}
+function metaUpdatedMillis(meta){
+  const u=meta&&meta.updatedAt;
+  if(u&&typeof u.toMillis==="function")return u.toMillis();
+  return Number(meta&&meta.updatedAtMillis)||0;
 }
 const SDK="https://www.gstatic.com/firebasejs/10.12.5/";
 const clone=(v)=>JSON.parse(JSON.stringify(v));
@@ -275,6 +293,26 @@ function mergePublicIntoOwner(state,pub){
   state.contentVersion=pubVersion;
   return contentHash(state.categories,state.questions)!==before;
 }
+// Manual/auto publish guard: publishing from a stale owner state
+// must never wipe newer static categories/questions. Union-merge
+// any static item missing from the owner state back in before
+// publish (owner's own edits to existing items win). Returns true
+// if anything was restored.
+function guardPublishAgainstStale(state,staticPub){
+  if(!state||!staticPub||!Array.isArray(staticPub.categories)
+     ||!Array.isArray(staticPub.questions))return false;
+  let changed=false;
+  const restore=(ownList,staticList)=>{
+    const own=Array.isArray(ownList)?ownList:[];
+    const ids=new Set(own.map(x=>x&&x.id));
+    const missing=staticList.filter(x=>x&&!ids.has(x.id));
+    if(missing.length)changed=true;
+    return own.concat(clone(missing));
+  };
+  state.categories=restore(state.categories,staticPub.categories);
+  state.questions=restore(state.questions,staticPub.questions);
+  return changed;
+}
 // True while the exact migration has not happened yet, or it has
 // happened but its >=129 publish has not landed yet.
 function ownerMigrationPending(state){
@@ -436,8 +474,11 @@ const FirebaseAdapter={
               // overlay replaces it: owner migration needs v128
               // even when a stale Firestore v124 outranks it.
               this._staticPublic=next;
-              // Never downgrade a newer cached Firestore overlay.
-              if(this._public&&(this._public.version||0)>next.version)
+              // Keep a cached Firestore overlay only if it was
+              // published after this static release (see
+              // overlaySupersedesStatic): a stale owner publish
+              // with a higher version number must not win.
+              if(overlaySupersedesStatic(this._public,next))
                 next=this._public;
               const prevHash=this._public?this._public.hash:null;
               const prevVersion=this._public?this._public.version:null;
@@ -456,6 +497,10 @@ const FirebaseAdapter={
                   await this._init();
                   const meta=await this._readPublicMeta();
                   if(meta&&!meta.invalid
+                     &&overlaySupersedesStatic(
+                       {version:Number(meta.version)||0,
+                        updatedAtMillis:metaUpdatedMillis(meta)},
+                       this._staticPublic)
                      &&(Number(meta.version)||0)>(next.version||0)){
                     const full=await this._readPublic(meta);
                     if(full&&!full.invalid&&full.questions.length){
@@ -584,8 +629,10 @@ const FirebaseAdapter={
       // source only — Firestore-sourced public content is the
       // owner's own earlier publish and must not revert edits).
       try{await this._fetchPublic(false);}catch(e){}
-      if(this._staticPublic)
+      if(this._staticPublic){
         mergePublicIntoOwner(state,this._staticPublic);
+        guardPublishAgainstStale(state,this._staticPublic);
+      }
       const categories=clone(state.categories||[]);
       const questions=clone(state.questions||[]);
       if(categories.length>200||questions.length>10000)
