@@ -1784,3 +1784,42 @@ main:has(.lista-host-page),main:has(.lista-judge-screen){max-width:none;padding:
 .admin-pts{background:var(--orange);color:#000;border-color:transparent}
 .admin-q-actions{display:grid;gap:.45rem;flex:none}
 @media(max-width:640px){.admin-q-card{flex-wrap:wrap}.admin-q-thumb,.admin-q-thumb-ph{width:100%;height:150px}.admin-q-actions{grid-auto-flow:column}}
+
+/* ── حروف fit (2026-12-24): text + 28-letter grid must fit the frame
+   with no clipping under the timer pill or at the bottom, landscape
+   and portrait. Scoped via :has(.letters-diamond) so standard/blur/
+   order/wala questions, board and home are untouched. The letters
+   qtext has no .sj-q-text class, so it used the oversized .qtext
+   clamp(1.8rem,5vw,3.2rem); the grid was width-driven (max-width
+   520-640px) with 1rem margins, so the centered .sj-q-body overflowed
+   equally at top (under timer) and bottom. Now the grid width is
+   capped by dvh (grid height ≈ width×4/7) and text/margins shrink. */
+.sj-q-body:has(.letters-diamond){gap:.45rem}
+.sj-q-body:has(.letters-diamond) .qtext{font-size:clamp(1.5rem,4.4dvh,2.6rem);
+  line-height:1.4;margin:0;max-width:980px}
+.sj-q-body:has(.letters-diamond)>.muted{margin:0;font-size:1.05rem;line-height:1.35}
+.sj-q-body .letters-diamond{width:min(620px,100%,88dvh);max-width:100%;
+  margin:0 auto;padding:.25rem;gap:.45rem}
+body.tv .sj-q-body .letters-diamond{width:min(900px,100%,92dvh)}
+@media(orientation:landscape) and (max-height:600px){
+  .sj-q-frame:has(.letters-diamond){padding:1.3rem 1.1rem 1.5rem}
+  .sj-q-body:has(.letters-diamond){gap:.3rem}
+  .sj-q-body:has(.letters-diamond) .qtext{font-size:clamp(1.12rem,5dvh,1.55rem);
+    line-height:1.35}
+  .sj-q-body:has(.letters-diamond)>.muted{font-size:.92rem;line-height:1.3}
+  .sj-q-body .letters-diamond{width:min(520px,100%,76dvh);gap:.3rem;padding:.15rem}
+  .sj-q-body .letter-tile i{font-size:clamp(.95rem,3.8dvh,1.3rem)}
+}
+@media(orientation:landscape) and (max-height:380px){
+  .sj-q-body:has(.letters-diamond) .qtext{font-size:clamp(1rem,4.6dvh,1.3rem)}
+  .sj-q-body:has(.letters-diamond)>.muted{font-size:.85rem}
+  .sj-q-body .letters-diamond{width:min(520px,100%,72dvh)}
+}
+@media(orientation:portrait){
+  .sj-q-frame:has(.letters-diamond){min-height:0;padding:1.7rem 1rem 2.1rem}
+  .sj-q-body:has(.letters-diamond) .qtext{font-size:clamp(1.35rem,6vw,1.95rem);
+    line-height:1.45}
+  .sj-q-body:has(.letters-diamond)>.muted{font-size:1rem}
+  .sj-q-body .letters-diamond{width:min(480px,100%,58dvh);gap:.35rem}
+  .sj-q-body .letter-tile i{font-size:clamp(1rem,4.6vw,1.4rem)}
+}
