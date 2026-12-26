@@ -40,7 +40,7 @@ const PUBLIC_DOC="content";
 const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
-const STATIC_CONTENT_VERSION=143;
+const STATIC_CONTENT_VERSION=144;
 // One-time owner migration, revision 125: static v128 rewrites
 // the four newest categories' image URLs to habwah.pages.dev
 // (their assets were never uploaded to Vercel), so the owner doc
@@ -52,9 +52,9 @@ const STATIC_CONTENT_VERSION=143;
 // tracks the static/published version separately. After the
 // stamp, owner edits/deletions behave normally and the static
 // v128 release is never re-applied over them.
-const OWNER_EXACT_CONTENT_VERSION=1003; // v143 lista expansion
-const OWNER_EXACT_STATIC_VERSION=143; // static release applied exactly
-const OWNER_PUBLISH_VERSION_FLOOR=144; // force-publish overwrites stale overlay
+const OWNER_EXACT_CONTENT_VERSION=1004; // v144 bab-alhara rebuild
+const OWNER_EXACT_STATIC_VERSION=144; // static release applied exactly
+const OWNER_PUBLISH_VERSION_FLOOR=145; // force-publish overwrites stale overlay
 // Owner edits auto-publish to Firestore (version+1); clients load
 // static content.json first, then check the Firestore meta version
 // at most once per device per 6h and only fetch chunks if newer.
