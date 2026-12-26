@@ -10,7 +10,30 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://habwah.pages.dev" crossorigin>
-<link rel="stylesheet" href="styles.css?v=20261226bab145">
+<link rel="preload" as="image" href="assets/logo-white.png" fetchpriority="high">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:linear-gradient(170deg,#063f3a,#0a2e35 55%,#10243a);color:#fff;min-height:100dvh}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:1rem;padding:.7rem 1.2rem;background:#fff;color:#111;border-bottom:1px solid #eee}
+.brand{background:none;border:0;padding:.2rem}.brand-logo{height:44px;width:auto;display:block}
+.menu-btn{background:none;border:0;color:#111;font-size:1.5rem;padding:.2rem .5rem}
+.sj-nav{display:flex;gap:.4rem}.sj-nav button,.sj-nav a{background:none;border:0;color:#111;font-weight:800;text-decoration:none;padding:.4rem .6rem}
+.topbar-left{margin-inline-start:auto;display:flex;align-items:center;gap:.5rem}
+.hidden{display:none!important}main{max-width:1280px;margin:0 auto;padding:1.4rem 1.1rem 7rem}main:has(.sj-home){max-width:none;padding:0}
+.sj-home{background:#fff;color:#151515;overflow:hidden}
+.sj-hero{position:relative;text-align:center;color:#fff;overflow:hidden;background:linear-gradient(180deg,#e63329 0%,#f2541b 42%,#ff8a3d 78%,#ffb37a 100%);padding:2.2rem 1rem 5.2rem}
+.sj-hero-logo{position:relative;width:min(340px,74vw);height:auto}
+.sj-slogan{position:relative;font-size:clamp(1.9rem,6.5vw,3.4rem);font-weight:900;margin:1.1rem 0 .35rem;line-height:1.25}
+.sj-hero-sub{position:relative;font-size:clamp(1.05rem,3.6vw,1.5rem);font-weight:700;color:#fff3e6;margin:.2rem 0 0}
+.sj-arc-wrap{background:#fff;margin-top:-3.4rem;position:relative;z-index:2;border-radius:50% 50% 0 0/64px 64px 0 0;padding:2.6rem .6rem 0}
+.sj-arc{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.45rem;align-items:end;max-width:980px;margin:0 auto}
+.sj-arc-card{position:relative;border:0;border-radius:18px 18px 14px 14px;color:#fff;font-weight:900;min-height:104px;padding:1.5rem .25rem .8rem;font-size:clamp(.78rem,2.6vw,1.05rem);display:flex;align-items:flex-end;justify-content:center}
+.arc-teal{background:#0aa79a}.arc-black{background:#191919}.arc-white{background:#fff;color:#151515;border:2px solid #f0e6de}.arc-red{background:#e63329;min-height:146px}.arc-green{background:#159947}.arc-yellow{background:#ffc21c;color:#3a2a00}.arc-blue{background:#1b6ac9}
+.boot-loading{text-align:center;color:#888;font-weight:800;padding:1.2rem}.boot-spin{display:inline-block;width:22px;height:22px;border:3px solid #f3d9c8;border-top-color:#e63329;border-radius:50%;animation:bspin .8s linear infinite;vertical-align:-6px;margin-inline-end:.5rem}
+@keyframes bspin{to{transform:rotate(360deg)}}
+@media(max-width:640px){.sj-hero{padding-top:1.4rem}.sj-arc{gap:.3rem}.sj-arc-card{min-height:92px}.arc-red{min-height:126px}.sj-nav{display:none}}
+</style>
+<link rel="preload" as="style" href="styles.css?v=20261226perf2" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="styles.css?v=20261226perf2"></noscript>
 </head>
 <body>
 <header class="topbar">
@@ -45,12 +68,26 @@
     <div id="authArea" class="auth-area"></div>
   </div>
 </header>
-<main id="app" tabindex="-1"></main>
+<main id="app" tabindex="-1"><div class="sj-home" aria-busy="true">
+  <section class="sj-hero">
+    <img class="sj-hero-logo" src="assets/logo-white.png" alt="حبوة" fetchpriority="high">
+    <h1 class="sj-slogan">هنا تُولد هيبة الأبطال</h1>
+    <p class="sj-hero-sub">٦ فئات، ٣٦ سؤال، ومعاهم ٣ وسائل مساعدة</p>
+  </section>
+  <section class="sj-arc-wrap" aria-label="أقسام حبوة"><div class="sj-arc">
+    <button class="sj-arc-card arc-teal" disabled>ألعاب حبوة</button>
+    <button class="sj-arc-card arc-black" disabled>رمضانيات</button>
+    <button class="sj-arc-card arc-white" disabled>إنشاء بطولة</button>
+    <button class="sj-arc-card arc-red" disabled>إنشاء لعبة</button>
+    <button class="sj-arc-card arc-green" disabled>كأس العالم</button>
+    <button class="sj-arc-card arc-yellow" disabled>حبوة كيدز</button>
+    <button class="sj-arc-card arc-blue" disabled>حبوة STUDENTS</button>
+  </div><p class="boot-loading"><span class="boot-spin"></span>جارٍ تجهيز حبوة…</p></section>
+</div></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card" id="modalCard"></div></div>
-<script defer src="js/data.js?v=20261226bab145"></script>
-<script defer src="js/cloud.js?v=20261226bab145"></script>
-<script defer src="js/qrcode.js?v=20261226bab145"></script>
-<script defer src="js/app.js?v=20261226bab145"></script>
+<script defer src="js/data.js?v=20261226perf2"></script>
+<script defer src="js/cloud.js?v=20261226perf2"></script>
+<script defer src="js/app.js?v=20261226perf2"></script>
 </body>
 </html>
