@@ -40,7 +40,7 @@ const PUBLIC_DOC="content";
 const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
-const STATIC_CONTENT_VERSION=145;
+const STATIC_CONTENT_VERSION=146;
 // One-time owner migration, revision 125: static v128 rewrites
 // the four newest categories' image URLs to habwah.pages.dev
 // (their assets were never uploaded to Vercel), so the owner doc
@@ -52,9 +52,21 @@ const STATIC_CONTENT_VERSION=145;
 // tracks the static/published version separately. After the
 // stamp, owner edits/deletions behave normally and the static
 // v128 release is never re-applied over them.
-const OWNER_EXACT_CONTENT_VERSION=1005; // v145 bab audit
-const OWNER_EXACT_STATIC_VERSION=145; // static release applied exactly
-const OWNER_PUBLISH_VERSION_FLOOR=146; // force-publish overwrites stale overlay
+const OWNER_EXACT_CONTENT_VERSION=1006; // v146 bab count purge
+const OWNER_EXACT_STATIC_VERSION=146; // static release applied exactly
+const OWNER_PUBLISH_VERSION_FLOOR=147; // force-publish overwrites stale overlay
+// Categories whose question set was REPLACED wholesale in a static
+// release (categoryId -> static version of the replacement). A
+// union merge must never resurrect pre-replacement questions from
+// a stale owner doc / public overlay (باب الحارة showed 75 =
+// 48 new + 27 unplayed old). Until a state/overlay carries the
+// exactReplaceApplied marker for the listed version, that
+// category is exact-replaced from the static release and every
+// non-static question in it is purged. After the marker lands
+// (owner state + published meta), normal owner admin additions
+// to the category behave normally again. Add future wholesale
+// category replacements here with their static version.
+const STATIC_EXACT_REPLACE_CATEGORIES={"bab-alhara":146};
 // Owner edits auto-publish to Firestore (version+1); clients load
 // static content.json first, then check the Firestore meta version
 // at most once per device per 6h and only fetch chunks if newer.
@@ -223,6 +235,68 @@ function contentHash(categories,questions){
   for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;
   return s.length+":"+h.toString(36);
 }
+// Exact-replace safeguard (see STATIC_EXACT_REPLACE_CATEGORIES).
+function exactMarker(obj,catId){
+  const m=obj&&obj.exactReplaceApplied;
+  const fromMap=(m&&typeof m==="object"&&Number(m[catId]))||0;
+  // Published overlay marker rides on the category record itself:
+  // Firestore rules validMeta() hasOnly() rejects extra meta fields.
+  const cat=obj&&Array.isArray(obj.categories)
+    ?obj.categories.find(c=>c&&c.id===catId):null;
+  return Math.max(fromMap,(cat&&Number(cat.exactReplaceVersion))||0);
+}
+function stampExactCategoryMarkers(target){
+  if(!target||!Array.isArray(target.categories))return;
+  for(const catId of Object.keys(STATIC_EXACT_REPLACE_CATEGORIES)){
+    const need=STATIC_EXACT_REPLACE_CATEGORIES[catId];
+    if(exactMarker(target,catId)<need)continue;
+    const cat=target.categories.find(c=>c&&c.id===catId);
+    if(cat)cat.exactReplaceVersion=need;
+  }
+}
+function exactReplacePending(obj){
+  return Object.keys(STATIC_EXACT_REPLACE_CATEGORIES).some(catId=>
+    exactMarker(obj,catId)<STATIC_EXACT_REPLACE_CATEGORIES[catId]);
+}
+// Replace each listed category (record + questions) in `target`
+// with the static release's, purging every non-static question.
+// No-op for categories whose marker already landed, and when the
+// static source is older than the replacement version. Sets the
+// marker on target when `mark` (owner state / publish), never on
+// a read-only overlay copy. Returns true if content changed.
+function applyExactReplaceCategories(target,staticPub,mark){
+  if(!target||!staticPub||staticPub.source!=="static"
+     ||!Array.isArray(target.categories)||!Array.isArray(target.questions)
+     ||!Array.isArray(staticPub.categories)
+     ||!Array.isArray(staticPub.questions))return false;
+  let changed=false;
+  for(const catId of Object.keys(STATIC_EXACT_REPLACE_CATEGORIES)){
+    const need=STATIC_EXACT_REPLACE_CATEGORIES[catId];
+    if((Number(staticPub.version)||0)<need)continue;
+    if(exactMarker(target,catId)>=need)continue;
+    const staticCat=staticPub.categories.find(c=>c&&c.id===catId);
+    const staticQs=staticPub.questions.filter(q=>q&&q.categoryId===catId);
+    if(!staticCat||!staticQs.length)continue;
+    const before=contentHash(
+      target.categories.filter(c=>c&&c.id===catId),
+      target.questions.filter(q=>q&&q.categoryId===catId));
+    const newCat=clone(staticCat);
+    if(mark)newCat.exactReplaceVersion=need;
+    target.categories=target.categories.filter(c=>!c||c.id!==catId)
+      .concat([newCat]);
+    target.questions=target.questions.filter(q=>!q||q.categoryId!==catId)
+      .concat(clone(staticQs));
+    const after=contentHash([staticCat],staticQs);
+    if(before!==after)changed=true;
+    if(mark){
+      if(!target.exactReplaceApplied
+         ||typeof target.exactReplaceApplied!=="object")
+        target.exactReplaceApplied={};
+      target.exactReplaceApplied[catId]=need;
+    }
+  }
+  return changed;
+}
 // Owner state lives in his own legacy doc, so the public overlay
 // was never applied to him. See OWNER_EXACT_CONTENT_VERSION above:
 // first migration is an exact replace from the STATIC release
@@ -259,18 +333,52 @@ function mergePublicIntoOwner(state,pub){
     // duplicate publish and must never be the migration source.
     if(pub.source!=="static"||pubVersion<OWNER_EXACT_STATIC_VERSION)
       return false;
+    if(stamp>=1005){
+      // v146 is a category purge, not a content rewrite: replace
+      // only the listed categories, restore any missing static
+      // items, and leave every other category / owner addition /
+      // played history untouched.
+      applyExactReplaceCategories(state,pub,true);
+      guardPublishAgainstStale(state,pub);
+      if(state.currentGame
+         &&!validCurrentGame(state.currentGame,state.categories,state.questions))
+        state.currentGame=null;
+      state.ownerExactContentVersion=OWNER_EXACT_CONTENT_VERSION;
+      if(pubVersion>(Number(state.contentVersion)||0))
+        state.contentVersion=pubVersion;
+      return "migrated";
+    }
     state.categories=clone(pub.categories);
     state.questions=clone(pub.questions);
     if(state.currentGame
        &&!validCurrentGame(state.currentGame,state.categories,state.questions))
       state.currentGame=null;
     state.ownerExactContentVersion=OWNER_EXACT_CONTENT_VERSION;
+    applyExactReplaceCategories(state,pub,true);
     // Until the force-publish lands (>=129) this state is based
     // on the static release version, whatever stale version the
     // duplicate doc claimed.
     state.contentVersion=pubVersion;
     return "migrated";
   }
+  // Wholesale-replaced category purge: a migrated owner whose
+  // state/overlay still carries pre-replacement questions (union
+  // merge resurrected them) exact-replaces that category from
+  // the static release, whatever version numbers say, then
+  // force-publishes so the overlay is purged for everyone.
+  if(pub.source==="static"&&exactReplacePending(state)){
+    const changed=applyExactReplaceCategories(state,pub,true);
+    if(state.currentGame
+       &&!validCurrentGame(state.currentGame,state.categories,state.questions))
+      state.currentGame=null;
+    if(pubVersion>(Number(state.contentVersion)||0))
+      state.contentVersion=pubVersion;
+    return "migrated"; // persist marker + force-publish purge
+  }
+  // Never union-merge a contaminated overlay (no exact marker)
+  // back into the owner state; wait for the static purge above.
+  if(pub.source!=="static"&&exactReplacePending(state)
+     &&exactReplacePending(pub))return false;
   // Already migrated: ignore the whole stale duplicate era.
   // A migrated owner reloading before his >=126 publish lands
   // (contentVersion still 128) must not union-merge the duplicate
@@ -309,6 +417,9 @@ function guardPublishAgainstStale(state,staticPub){
     if(missing.length)changed=true;
     return own.concat(clone(missing));
   };
+  // Purge pre-replacement questions first: restoring missing
+  // static items alone would publish old+new together (75).
+  if(applyExactReplaceCategories(state,staticPub,true))changed=true;
   state.categories=restore(state.categories,staticPub.categories);
   state.questions=restore(state.questions,staticPub.questions);
   return changed;
@@ -319,6 +430,7 @@ function ownerMigrationPending(state){
   if(!state)return false;
   if((Number(state.ownerExactContentVersion)||0)
      <OWNER_EXACT_CONTENT_VERSION)return true;
+  if(exactReplacePending(state))return true;
   return (Number(state.contentVersion)||0)<OWNER_PUBLISH_VERSION_FLOOR;
 }
 function readPublicCache(){
@@ -395,8 +507,8 @@ const FirebaseAdapter={
   // static release wins even over a newer cached/Firestore copy
   // (stale v127); after it, the normal public copy applies.
   _ownerContentSource(state){
-    if(state&&(Number(state.ownerExactContentVersion)||0)
-       <OWNER_EXACT_CONTENT_VERSION){
+    if(state&&((Number(state.ownerExactContentVersion)||0)
+       <OWNER_EXACT_CONTENT_VERSION||exactReplacePending(state))){
       if(this._staticPublic)return this._staticPublic;
       if(this._public&&this._public.source==="static")return this._public;
       return null; // wait for static; never migrate from Firestore
@@ -431,7 +543,10 @@ const FirebaseAdapter={
         return {invalid:true};
     }
     return {categories:d.categories,questions,version:Number(d.version)||0,
-      chunks,updatedAt:d.updatedAt};
+      chunks,updatedAt:d.updatedAt,
+      exactReplaceApplied:Object.fromEntries(
+        Object.keys(STATIC_EXACT_REPLACE_CATEGORIES)
+          .map(catId=>[catId,exactMarker(d,catId)]))};
   },
   _frozenKey(user){return user?user.uid:"guest";},
   _captureFrozen(user,state){
@@ -493,10 +608,17 @@ const FirebaseAdapter={
               // published after this static release (see
               // overlaySupersedesStatic): a stale owner publish
               // with a higher version number must not win.
-              if(overlaySupersedesStatic(this._public,next))
-                next=this._public;
               const prevHash=this._public?this._public.hash:null;
               const prevVersion=this._public?this._public.version:null;
+              if(overlaySupersedesStatic(this._public,next))
+                next=this._public;
+              // Purge pre-replacement questions from a
+              // contaminated overlay (no exact marker) before
+              // anyone plays from it; marker-carrying overlays
+              // (clean publish / later owner additions) pass.
+              if(next!==this._staticPublic
+                 &&applyExactReplaceCategories(next,this._staticPublic,false))
+                next.hash=contentHash(next.categories,next.questions);
               this._public=next;if(prevHash!==next.hash)writePublicCache(next);
               this._publicMeta={status:"published",error:null,
                 source:next.source||"static"};
@@ -525,7 +647,11 @@ const FirebaseAdapter={
                       next={categories:full.categories,
                         questions:full.questions,version:full.version,
                         updatedAtMillis:millis,source:"firestore",
+                        exactReplaceApplied:full.exactReplaceApplied||null,
                         hash:contentHash(full.categories,full.questions)};
+                      if(applyExactReplaceCategories(
+                           next,this._staticPublic,false))
+                        next.hash=contentHash(next.categories,next.questions);
                       this._public=next;writePublicCache(next);
                       this._publicMeta={status:"published",error:null,
                         source:"firestore"};
@@ -552,7 +678,8 @@ const FirebaseAdapter={
           const millis=d.updatedAt&&typeof d.updatedAt.toMillis==="function"
             ?d.updatedAt.toMillis():null;
           const next={categories:d.categories,questions:d.questions,
-            version:d.version,updatedAtMillis:millis,
+            version:d.version,updatedAtMillis:millis,source:"firestore",
+            exactReplaceApplied:d.exactReplaceApplied||null,
             hash:contentHash(d.categories,d.questions)};
           const changed=!this._public||this._public.hash!==next.hash
             ||this._public.version!==next.version;
@@ -647,7 +774,13 @@ const FirebaseAdapter={
       if(this._staticPublic){
         mergePublicIntoOwner(state,this._staticPublic);
         guardPublishAgainstStale(state,this._staticPublic);
+      }else if(exactReplacePending(state)){
+        // Publishing now could re-contaminate the overlay with
+        // pre-replacement questions; wait for the static release.
+        throw Object.assign(new Error("exact-replace-pending"),
+          {code:"exact-replace-pending"});
       }
+      stampExactCategoryMarkers(state);
       const categories=clone(state.categories||[]);
       const questions=clone(state.questions||[]);
       if(categories.length>200||questions.length>10000)
@@ -660,6 +793,7 @@ const FirebaseAdapter={
         if(existing&&!existing.invalid){
           version=existing.version;oldChunks=existing.chunks||0;
           if(version>=OWNER_PUBLISH_VERSION_FLOOR
+             &&!exactReplacePending(existing)
              &&contentHash(existing.categories,existing.questions)===hash){
             if(version>(Number(state.contentVersion)||0))
               state.contentVersion=version;
@@ -667,6 +801,7 @@ const FirebaseAdapter={
               questions:existing.questions,version,
               updatedAtMillis:existing.updatedAt&&existing.updatedAt.toMillis
                 ?existing.updatedAt.toMillis():null,hash,
+              exactReplaceApplied:existing.exactReplaceApplied||null,
               source:"firestore"};
             writePublicCache(this._public);
             this._publicMeta={status:"published",error:null};
@@ -706,7 +841,8 @@ const FirebaseAdapter={
       }
       state.contentVersion=newVersion;
       this._public={categories,questions,version:newVersion,
-        updatedAtMillis:Date.now(),hash,source:"firestore"};
+        updatedAtMillis:Date.now(),hash,source:"firestore",
+        exactReplaceApplied:clone(state.exactReplaceApplied||{})};
       this._publicFetchedAt=Date.now();
       writePublicCache(this._public);
       this._publicMeta={status:"published",error:null};
