@@ -158,6 +158,7 @@ function ensureTrial(){
 }
 function trialNoticeHTML(){
   if(isOwner())return "";
+  if(HabwahDB.bootPending&&HabwahDB.provisionalUser)return "";
   const left=trialLeft(),bal=balance();
   if(left>0)return `<div class="trial-badge" role="status">🎁 لعبتك التجريبية المجانية متاحة — أسئلة اللعبة التجريبية ثابتة وتتكرر</div>`;
   if(bal&&bal>0)return `<div class="trial-badge credit" role="status">رصيد الألعاب: ${bal}</div>`;
@@ -218,6 +219,8 @@ function balance(){const r=codeRec();const local=r?r.remaining:0;
   const total=creditGames()+local;return total>0?total:(r?0:null);}
 function gateCheck(){
   ensureState();
+  if(HabwahDB.bootPending&&HabwahDB.provisionalUser){
+    toast("جارٍ تسجيل دخولك… لحظة وابدأ اللعب");return false;}
   // Every NEW game start goes through this gate — including
   // «العب مرة ثانية» and history replay. Replaying an old board
   // is still a new game and must consume trial/credit/code.
@@ -518,7 +521,21 @@ function revealURL(q){
     emoji:card?card.emoji:(q.emoji||"")});
   return location.href.split("#")[0].split("?")[0]+"?"+p.toString();
 }
+let _qrPromise=null;
+function ensureQR(){
+  if(typeof qrcode==="function")return Promise.resolve(true);
+  if(!_qrPromise)_qrPromise=new Promise(resolve=>{
+    const sc=document.createElement("script");
+    sc.src="js/qrcode.js?v=20261226perf2";sc.defer=true;
+    sc.onload=()=>resolve(typeof qrcode==="function");
+    sc.onerror=()=>{_qrPromise=null;resolve(false);};
+    document.head.appendChild(sc);});
+  return _qrPromise;
+}
 function qrImageURL(q,size){
+  if(typeof qrcode!=="function"){
+    ensureQR().then(ok=>{if(ok&&view==="question")renderQuestion();});
+    return "";}
   // يُولَّد الباركود محلياً في المتصفح (js/qrcode.js): رابط الكشف يحمل
   // الاسم والصورة السرّيين، فلا يُرسل لأي خدمة خارجية أبداً.
   try{
@@ -531,8 +548,9 @@ function qrImageURL(q,size){
   }catch(e){return "";}
 }
 const WALA_INSTRUCTIONS=`<p class="muted">🤫 محتوى سري: اختاروا شخصاً واحداً فقط ليمسح الباركود بجوالـه، وهو الوحيد المسموح له برؤية الصورة والاسم — دون أن ينطق ولا كلمة! بقية اللاعبين يخمّنون من تمثيله.</p>`;
-function showQR(q){
+async function showQR(q){
   if(!isWalaQuestion(q)){toast("الـQR لفئات ولا كلمة فقط");return;}
+  await ensureQR();
   const url=revealURL(q);
   // لا نطبع الرابط نصياً: عنوانه يحمل الاسم والصورة ويكشف السر على الشاشة المشتركة
   openModal(`<h2>📱 امسح QR من أي جوال</h2>
@@ -1237,6 +1255,9 @@ function listaSlotsHTML(q,revealed){
 }
 function judgeURL(roomId){return location.href.split("#")[0].split("?")[0]+"?judge="+roomId;}
 function judgeQR(roomId,size){
+  if(typeof qrcode!=="function"){
+    ensureQR().then(ok=>{if(ok&&view==="question")renderQuestion();});
+    return "";}
   try{const qr=qrcode(0,"M");qr.addData(judgeURL(roomId));qr.make();
     const cell=Math.max(2,Math.floor((size||320)/(qr.getModuleCount()+8)));
     return qr.createDataURL(cell,cell*4);}catch(e){return "";}
@@ -2917,5 +2938,7 @@ function renderAccount(){
     view="reveal";renderReveal(params);return;}
   if(S.currentGame&&!S.currentGame.finished)game=S.currentGame;
   nav("home",{replace:true});
+  const idle=window.requestIdleCallback||(fn=>setTimeout(fn,2500));
+  idle(()=>ensureQR(),{timeout:4000});
 })();
 })();

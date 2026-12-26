@@ -329,6 +329,21 @@ function writePublicCache(d){
   try{if(d)localStorage.setItem(PUBLIC_KEY,JSON.stringify(d));
     else localStorage.removeItem(PUBLIC_KEY);}catch(e){}
 }
+// Provisional sign-in hint (uid/email/name only, never credentials):
+// lets boot paint the right account's cached homepage instantly while
+// Firebase Auth + the account doc load in the background. It grants
+// nothing: isOwner/admin/writes still require the real Firebase user.
+const AUTH_HINT_KEY="habwah_auth_hint_v1";
+function readAuthHint(){
+  try{const d=JSON.parse(localStorage.getItem(AUTH_HINT_KEY)||"null");
+    return d&&d.uid&&d.email?d:null;}catch(e){return null;}
+}
+function writeAuthHint(user){
+  try{if(user)localStorage.setItem(AUTH_HINT_KEY,JSON.stringify(
+      {uid:user.uid,email:user.email||"",emailVerified:!!user.emailVerified,
+       displayName:user.displayName||"",photoURL:user.photoURL||""}));
+    else localStorage.removeItem(AUTH_HINT_KEY);}catch(e){}
+}
 const LocalAdapter={
   name:"local",
   async load(){return readLocal(GUEST_KEY)||seedState(null);},
@@ -348,7 +363,7 @@ const FirebaseAdapter={
   _public:readPublicCache(),_publicMeta:null,_publicFetchedAt:0,
   _staticPublic:null,_publishForce:false,
   _publicPromise:null,_frozen:{},_publishTimer:null,_publishing:null,
-  _ownerCloudLoaded:false,_publicPendingApply:false,
+  _ownerCloudLoaded:false,_publicPendingApply:false,_bootPending:false,_provisionalUser:null,
 
   get isOwner(){return isOwnerUser(this.user);},
   _userInfo(user){
@@ -482,7 +497,7 @@ const FirebaseAdapter={
                 next=this._public;
               const prevHash=this._public?this._public.hash:null;
               const prevVersion=this._public?this._public.version:null;
-              this._public=next;writePublicCache(next);
+              this._public=next;if(prevHash!==next.hash)writePublicCache(next);
               this._publicMeta={status:"published",error:null,
                 source:next.source||"static"};
               // Throttled Firestore version check (meta only).
@@ -747,7 +762,7 @@ const FirebaseAdapter={
         let first=true;
         authMod.onAuthStateChanged(this._auth,user=>{
           const prevUid=this.user?this.user.uid:null;
-          this.user=user||null;
+          this.user=user||null;writeAuthHint(user||null);
           if(first){first=false;resolve(user||null);}
           else if(prevUid!==(user?user.uid:null)){
             // Account switch / sign-out: load that account's own state.
@@ -804,11 +819,12 @@ const FirebaseAdapter={
     const local=readLocal(key);
     // Fetch global content in parallel; cached overlay applies
     // immediately, fresh copy within a short wait.
+    // Content hydrates in the background (cached overlay applies
+    // now, fresh copy emits publicContentChanged): never block the
+    // homepage on the 1.2MB content.json fetch/parse.
     const publicFetch=this._fetchPublic(false).catch(()=>null);
-    const waitPublic=async()=>{
-      await Promise.race([publicFetch,
-        new Promise(r=>setTimeout(r,1500))]);
-    };
+    const waitPublic=async()=>{publicFetch.then(
+      ()=>this.refreshPublicContent(false)).catch(()=>{});};
     if(!user){
       this.syncStatus="local";this.status="signed-out";
       const guest=local||seedState(null);
@@ -837,8 +853,8 @@ const FirebaseAdapter={
           const merged=mergePublicIntoOwner(cloud,this._ownerContentSource(cloud));
           if(merged){
             writeLocal(key,cloud);
-            try{await this._push(cloud,user);}
-            catch(e){console.warn("Habwah owner content merge sync:",e);}
+            this._push(cloud,user).catch(e=>
+              console.warn("Habwah owner content merge sync:",e));
           }
           if(merged==="migrated"||ownerMigrationPending(cloud)
              ||!this._public
@@ -886,9 +902,8 @@ const FirebaseAdapter={
         const merged=mergePublicIntoOwner(initial,this._ownerContentSource(initial));
         if(merged){
           writeLocal(key,initial);
-          try{await this._push(initial,user);
-            this._ownerCloudLoaded=true;}
-          catch(e){console.warn("Habwah owner content merge sync:",e);}
+          this._push(initial,user).then(()=>{this._ownerCloudLoaded=true;})
+            .catch(e=>console.warn("Habwah owner content merge sync:",e));
         }
         if(this._ownerCloudLoaded&&(merged==="migrated"
            ||ownerMigrationPending(initial)||!this._public
@@ -941,34 +956,37 @@ const FirebaseAdapter={
     });
   },
   async load(){
-    try{
-      const user=await this._waitAuth(4000);
-      if(user===undefined){
-        // Auth slow/offline: show guest cache only (never a previous
-        // account's data). The auth listener activates the real
-        // account when it resolves.
-        this.syncStatus="local";this.status="signed-out";
-        this._loadedUid=null;
-        const guest=readLocal(GUEST_KEY)||seedState(null);
-        this._captureFrozen(null,guest);
-        this._fetchPublic(false).then(()=>this.refreshPublicContent(false))
-          .catch(()=>{});
-        return this._applyOverlay(guest,null);
-      }
-      this.user=user||null;
-      const state=await this._loadForUser(this.user);
-      this._fetchPublic(false)
-        .then(()=>this.refreshPublicContent(false)).catch(()=>{});
-      this._loadedUid=this.user?this.user.uid:null;
-      this._pendingProfile=null;
-      return state;
-    }catch(e){
-      console.warn("Firebase load, guest cache:",e);
-      this.syncStatus="local";this.status="offline";this._loadedUid=null;
-      const guest=readLocal(GUEST_KEY)||seedState(null);
-      this._captureFrozen(null,guest);
-      return this._applyOverlay(guest,null);
-    }
+    // Instant boot: paint from this account's local cache (owner
+    // legacy cache for popo, per-uid cache, or guest cache) while
+    // Firebase SDK/Auth and the account doc — the owner's doc
+    // carries all questions/history, so it is the slow part —
+    // load in the background and hydrate via accountChanged.
+    const hint=readAuthHint();
+    this._provisionalUser=hint;
+    this._bootPending=true;
+    const hintUser=hint?{uid:hint.uid,email:hint.email,
+      emailVerified:!!hint.emailVerified}:null;
+    const key=cacheKeyForUser(hintUser);
+    let state=readLocal(key)||seedState(hintUser,
+      hint?{displayName:hint.displayName}:null);
+    this._captureFrozen(hintUser,state);
+    if(!isOwnerUser(hintUser))state=this._applyOverlay(state,hintUser);
+    this.syncStatus="local";this.status=hint?"loading":"signed-out";
+    this._fetchPublic(false)
+      .then(()=>this.refreshPublicContent(false)).catch(()=>{});
+    (async()=>{
+      try{
+        await this._init();
+        const user=await this._authReady;
+        this.user=user||null;
+        if(user||hint)await this._activate(user||null);
+        else{this.status="signed-out";this.syncStatus="local";this._emit();}
+      }catch(e){
+        console.warn("Firebase background boot, cached state kept:",e);
+        this.syncStatus="offline";this.status="offline";this._emit();
+      }finally{this._bootPending=false;this._provisionalUser=null;this._emit();}
+    })();
+    return state;
   },
   async save(state){
     const user=this.user;
@@ -1352,6 +1370,8 @@ window.HabwahDB={
   get userInfo(){return this.adapter._userInfo?this.adapter._userInfo(this.adapter.user):null;},
   get isOwner(){return isOwnerUser(this.adapter.user);},
   get status(){return this.adapter.status||"local";},
+  get bootPending(){return !!this.adapter._bootPending;},
+  get provisionalUser(){return this.adapter._provisionalUser||null;},
   get syncStatus(){return this.adapter.syncStatus||"local";},
   get publicContent(){return this.adapter.publicContent||null;},
   get publicMeta(){return this.adapter.publicMeta||null;},
