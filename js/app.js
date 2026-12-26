@@ -765,7 +765,7 @@ function renderHome(){
     <p>لعبة مسابقات جماعية لفريقين، فيها فئات كثيرة وأسئلة متنوعة تناسب الكبار والطلاب والصغار.
     اختاروا فئاتكم، تنافسوا على ٣٦ سؤال، واستخدموا وسائل المساعدة بذكاء عشان تفوزون.</p>
     <div class="sj-video-frame">
-      <video class="sj-video" controls preload="metadata" playsinline
+      <video class="sj-video" controls preload="none" playsinline
         poster="https://habwah.pages.dev/assets/how-to-play-poster.jpg"
         src="https://habwah.pages.dev/assets/how-to-play.mp4"
         aria-label="فيديو شرح لعبة حبوة"></video>

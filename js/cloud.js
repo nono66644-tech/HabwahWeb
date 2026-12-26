@@ -461,7 +461,7 @@ const FirebaseAdapter={
         // to the Firestore public docs only if it is unavailable.
         try{
           const res=await fetch("content.json?v="+STATIC_CONTENT_VERSION,
-            {cache:"no-cache"});
+            {});
           if(res.ok){
             const d=await res.json();
             if(validPublic(d)&&d.questions.length){
@@ -807,7 +807,7 @@ const FirebaseAdapter={
     const publicFetch=this._fetchPublic(false).catch(()=>null);
     const waitPublic=async()=>{
       await Promise.race([publicFetch,
-        new Promise(r=>setTimeout(r,3000))]);
+        new Promise(r=>setTimeout(r,1500))]);
     };
     if(!user){
       this.syncStatus="local";this.status="signed-out";
