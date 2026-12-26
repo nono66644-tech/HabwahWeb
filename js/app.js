@@ -398,6 +398,9 @@ function toast(msg,ms){const t=$("#toast");t.textContent=msg;t.classList.add("sh
 let _saveFailToastAt=0;
 async function save(){
   try{
+    // Admin edits may mutate question fields in place; flag so
+    // owner background sync re-hashes and publishes to everyone.
+    if(view==="admin"&&HabwahDB.adapter)HabwahDB.adapter._adminDirty=true;
     const ok=await HabwahDB.save();
     if(ok===false&&currentUser()&&Date.now()-_saveFailToastAt>15000){
       _saveFailToastAt=Date.now();

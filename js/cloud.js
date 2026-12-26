@@ -476,6 +476,7 @@ const FirebaseAdapter={
   _staticPublic:null,_publishForce:false,
   _publicPromise:null,_frozen:{},_publishTimer:null,_publishing:null,
   _ownerCloudLoaded:false,_publicPendingApply:false,_bootPending:false,_provisionalUser:null,
+  _ownerSyncTimer:null,_ownerLocalTimer:null,_ownerSyncDirty:false,_ownerSyncing:null,_ownerContentHash:null,_ownerHashKey:null,
 
   get isOwner(){return isOwnerUser(this.user);},
   _userInfo(user){
@@ -789,21 +790,19 @@ const FirebaseAdapter={
       const hash=contentHash(categories,questions);
       let version=0,oldChunks=0;
       try{
-        const existing=await this._readPublic();
-        if(existing&&!existing.invalid){
-          version=existing.version;oldChunks=existing.chunks||0;
+        // Meta only: reading all chunks (1.1MB) on every publish
+        // was a major owner delay. Hash compare uses the copy we
+        // already hold when its version matches the live meta.
+        const meta=await this._readPublicMeta();
+        if(meta&&!meta.invalid){
+          version=Number(meta.version)||0;oldChunks=meta.chunks||0;
+          const known=this._public&&this._public.version===version
+            ?this._public:null;
           if(version>=OWNER_PUBLISH_VERSION_FLOOR
-             &&!exactReplacePending(existing)
-             &&contentHash(existing.categories,existing.questions)===hash){
+             &&!exactReplacePending(meta)
+             &&known&&known.hash===hash){
             if(version>(Number(state.contentVersion)||0))
               state.contentVersion=version;
-            this._public={categories:existing.categories,
-              questions:existing.questions,version,
-              updatedAtMillis:existing.updatedAt&&existing.updatedAt.toMillis
-                ?existing.updatedAt.toMillis():null,hash,
-              exactReplaceApplied:existing.exactReplaceApplied||null,
-              source:"firestore"};
-            writePublicCache(this._public);
             this._publicMeta={status:"published",error:null};
             this._emit({publicMeta:this.publicMeta});
             return this.publicMeta;
@@ -828,9 +827,9 @@ const FirebaseAdapter={
       const stamp={version:newVersion,
         updatedAt:this._sdk.fsMod.serverTimestamp(),
         updatedBy:this.user.uid};
-      for(let i=0;i<parts.length;i++)
-        await this._sdk.fsMod.setDoc(this._chunkRef(i+1),
-          Object.assign({questions:parts[i]},stamp));
+      await Promise.all(parts.map((qs,i)=>
+        this._sdk.fsMod.setDoc(this._chunkRef(i+1),
+          Object.assign({questions:qs},stamp))));
       await this._sdk.fsMod.setDoc(this._publicRef(),Object.assign({
         categories,questions:[],chunks:parts.length,
         questionCount:questions.length},stamp));
@@ -938,12 +937,82 @@ const FirebaseAdapter={
     if(user&&user.photoURL&&!state.profile.avatar)state.profile.avatar=user.photoURL;
     return state;
   },
+  _ownerHash(state){
+    // Cache by array identity+lengths: play saves reuse the same
+    // arrays, so hashing 1.1MB per save is avoided. Admin edits
+    // replace/push/splice arrays (identity or length changes);
+    // in-place field edits are caught because save() clears the
+    // cache whenever the admin tab is the caller via _ownerDirty.
+    const key=(state.categories||[]).length+":"+(state.questions||[]).length;
+    if(this._ownerHashKey===key&&this._ownerCatsRef===state.categories
+       &&this._ownerQsRef===state.questions&&this._ownerContentHash)
+      return this._ownerContentHash;
+    const h=contentHash(state.categories||[],state.questions||[]);
+    this._ownerHashKey=key;this._ownerCatsRef=state.categories;
+    this._ownerQsRef=state.questions;this._ownerContentHash=h;
+    return h;
+  },
+  // Coalesced background owner sync: UI never waits on Firestore.
+  // Latest live state wins; one sync in flight, rerun once if
+  // dirtied meanwhile. Content differing from public publishes
+  // first (publish-to-all preserved), then the light doc pushes.
+  _scheduleOwnerSync(){
+    this._ownerSyncDirty=true;
+    clearTimeout(this._ownerSyncTimer);
+    this._ownerSyncTimer=setTimeout(()=>this._runOwnerSync(),600);
+  },
+  async _runOwnerSync(){
+    if(this._ownerSyncing)return this._ownerSyncing;
+    this._ownerSyncing=(async()=>{
+      while(this._ownerSyncDirty){
+        this._ownerSyncDirty=false;
+        const state=window.HabwahDB&&window.HabwahDB.state;
+        const user=this.user;
+        if(!state||!isOwnerUser(user))break;
+        try{
+          if(!this._sdk)await this._init();
+          const hash=this._ownerHash(state);
+          const needsPublish=ownerMigrationPending(state)||!this._public
+            ||this._public.hash!==hash;
+          if(needsPublish){
+            await this.publishPublicContent(state,ownerMigrationPending(state));
+            this._ownerContentPublishedHash=this._ownerHash(state);
+          }else this._ownerContentPublishedHash=hash;
+          await this._push(state,user);
+          this._ownerCloudLoaded=true;
+          if(this.syncStatus!=="synced"){this.syncStatus="synced";this.status="signed-in";this._emit();}
+        }catch(e){
+          console.warn("Habwah owner background sync:",e);
+          const denied=e&&e.code==="permission-denied";
+          this.syncStatus=denied?"local-only":"offline";
+          this.status=denied?"local-only":"signed-in";
+          try{localStorage.setItem(pendingKeyForUser(user),"1");}catch(_){}
+          this._emit();
+          break;
+        }
+      }
+    })();
+    try{return await this._ownerSyncing;}
+    finally{this._ownerSyncing=null;}
+  },
   async _push(state,user){
     const target=user||this.user;
     if(!target)throw new Error("not-signed-in");
     const {fsMod}=this._sdk;
     const clean=normalizeEntitlements(
       this._stripOverlay(clone(state),target),target);
+    // Owner doc light: once content is published for everyone
+    // (habwah_public chunks + static), the legacy owner doc must
+    // not carry all 1890 questions again — at ~1.1MB JSON it
+    // exceeds Firestore's 1MiB doc limit and every save crawled
+    // or failed. Content hydrates back from public/static on
+    // load; profile/played/history/currentGame stay in the doc.
+    if(isOwnerUser(target)&&this._ownerContentPublishedHash
+       &&this._ownerContentPublishedHash===this._ownerHash(state)){
+      clean.categories=[];clean.questions=[];
+      clean.ownerContentLight=true;
+      clean.ownerContentHash=this._ownerContentPublishedHash;
+    }
     await fsMod.setDoc(this._stateRef(target),Object.assign(clean,{
       updatedAt:fsMod.serverTimestamp(),updatedBy:target.uid}));
     try{localStorage.removeItem(pendingKeyForUser(target));}catch(e){}
@@ -979,6 +1048,19 @@ const FirebaseAdapter={
         if(isOwnerUser(user)){
           this._ownerCloudLoaded=true;
           await waitPublic();
+          // Light owner doc: content lives in public/static.
+          // Hydrate from public copy, else full local cache.
+          if(cloud.ownerContentLight&&(!cloud.questions||!cloud.questions.length)){
+            const src=this._ownerContentSource(cloud)||this._staticPublic;
+            if(src&&src.questions&&src.questions.length){
+              cloud.categories=clone(src.categories);
+              cloud.questions=clone(src.questions);
+            }else if(local&&local.questions&&local.questions.length){
+              cloud.categories=local.categories;cloud.questions=local.questions;
+            }
+            if(cloud.ownerContentHash)
+              this._ownerContentPublishedHash=cloud.ownerContentHash;
+          }
           // Newer public release (static content.json or a
           // publish from another device) merges into the owner
           // state so he sees the same categories as everyone;
@@ -1092,6 +1174,12 @@ const FirebaseAdapter={
     });
   },
   async load(){
+    if(!this._flushHooked){this._flushHooked=true;
+      const flush=()=>{const st=window.HabwahDB&&window.HabwahDB.state;
+        if(st&&isOwnerUser(this.user))writeLocal(LEGACY_KEY,st);};
+      document.addEventListener("visibilitychange",()=>{
+        if(document.visibilityState==="hidden")flush();});
+      window.addEventListener("beforeunload",flush);}
     // Instant boot: paint from this account's local cache (owner
     // legacy cache for popo, per-uid cache, or guest cache) while
     // Firebase SDK/Auth and the account doc — the owner's doc
@@ -1127,6 +1215,29 @@ const FirebaseAdapter={
   async save(state){
     const user=this.user;
     const key=cacheKeyForUser(user);
+    if(isOwnerUser(user)){
+      // Optimistic owner save: starting a game / deleting a
+      // question must not wait on cloning+stringifying ~1.1MB,
+      // a whole-doc Firestore write, and a full publish.
+      // Local cache write is debounced/coalesced (flushed on
+      // hide/unload below); cloud sync+publish run coalesced
+      // in the background. In-place admin field edits clear
+      // the hash cache so publish-to-all still triggers.
+      if(this._adminDirty){this._ownerContentHash=null;this._adminDirty=false;}
+      clearTimeout(this._ownerLocalTimer);
+      this._ownerLocalTimer=setTimeout(()=>{
+        const live=(window.HabwahDB&&window.HabwahDB.state)||state;
+        writeLocal(key,live);
+      },400);
+      this._scheduleOwnerSync();
+      if(this._publicPendingApply&&(!state.currentGame||state.currentGame.finished)){
+        this._publicPendingApply=false;
+        const merged=mergePublicIntoOwner(state,this._ownerContentSource(state));
+        if(merged){this._emit({state,publicContentChanged:true});
+          this._scheduleOwnerSync();}
+      }
+      return true;
+    }
     const snapshot=normalizeEntitlements(
       this._stripOverlay(clone(state),user),user);
     writeLocal(key,snapshot);
