@@ -40,7 +40,7 @@ const PUBLIC_DOC="content";
 const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
-const STATIC_CONTENT_VERSION=146;
+const STATIC_CONTENT_VERSION=147;
 // One-time owner migration, revision 125: static v128 rewrites
 // the four newest categories' image URLs to habwah.pages.dev
 // (their assets were never uploaded to Vercel), so the owner doc
@@ -53,8 +53,8 @@ const STATIC_CONTENT_VERSION=146;
 // stamp, owner edits/deletions behave normally and the static
 // v128 release is never re-applied over them.
 const OWNER_EXACT_CONTENT_VERSION=1006; // v146 bab count purge
-const OWNER_EXACT_STATIC_VERSION=146; // static release applied exactly
-const OWNER_PUBLISH_VERSION_FLOOR=147; // force-publish overwrites stale overlay
+const OWNER_EXACT_STATIC_VERSION=147; // static release applied exactly
+const OWNER_PUBLISH_VERSION_FLOOR=148; // force-publish overwrites stale overlay
 // Categories whose question set was REPLACED wholesale in a static
 // release (categoryId -> static version of the replacement). A
 // union merge must never resurrect pre-replacement questions from
