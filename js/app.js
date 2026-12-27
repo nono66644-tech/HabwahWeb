@@ -485,6 +485,121 @@ function stopCrowd(){
 function ytClipFullBtnHTML(){
   return`<button type="button" class="yt-clip-full" aria-label="تكبير الفيديو">⛶</button>`;
 }
+// ── Short-clip player with hidden preload ────────────────────────
+// The iframe is created (cued at start, muted for goal clips) as
+// soon as the question renders, hidden behind the opaque play
+// button. On tap we seekTo(start)+playVideo() and reveal the frame
+// ONLY when YouTube reports PLAYING — so the white loading screen,
+// the big pause overlay and the title/channel chrome are never
+// seen, and buffering can no longer eat the clip (the goal always
+// arrives). Stop/end pause+seek back and reuse the same player,
+// so replay is instant too.
+function ytApi(){
+  if(window.YT&&YT.Player)return Promise.resolve();
+  if(!window._habwahYTApi){
+    window._habwahYTApi=new Promise(resolve=>{
+      const prev=window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady=()=>{if(prev)prev();resolve();};
+      const s=document.createElement("script");
+      s.src="https://www.youtube.com/iframe_api";
+      s.onerror=()=>resolve();document.head.appendChild(s);});
+  }
+  return window._habwahYTApi;
+}
+function clipBtnText(box,text){
+  const el=box.querySelector(".yt-clip-play");if(el)el.textContent=text;
+}
+function finishClip(box,replay){
+  box._wantPlay=false;box._stopping=true;
+  clearTimeout(box._ytTimer);clearInterval(box._crowdWatch);
+  stopCrowd();
+  box.classList.remove("playing");
+  clipBtnText(box,replay?"↻ إعادة المقطع":"▶ شاهد المقطع");
+  try{const p=box._ytPlayer;
+    if(p&&p.pauseVideo){p.pauseVideo();p.seekTo(+box.dataset.start,true);}
+  }catch(e){}
+  setTimeout(()=>{box._stopping=false;},600);
+}
+function preloadClip(box){
+  if(!box||box._ytPreload||!box.dataset.id)return;
+  box._ytPreload=true;
+  const{id,start,end,label,goal}=box.dataset;
+  const params=new URLSearchParams({autoplay:"0",start,end,
+    controls:"0",rel:"0",modestbranding:"1",playsinline:"1",
+    disablekb:"1",fs:"0",iv_load_policy:"3",enablejsapi:"1"});
+  if(location.origin&&location.origin!=="null")params.set("origin",location.origin);
+  if(goal)params.set("mute","1");
+  const frame=document.createElement("iframe");
+  frame.className="yt-clip-frame";
+  frame.id="ytclip-"+Math.random().toString(36).slice(2,10);
+  frame.src=`https://www.youtube-nocookie.com/embed/${id}?${params.toString()}`;
+  frame.title=label||"مقطع فيديو";
+  frame.setAttribute("allow","accelerometer; autoplay; encrypted-media; picture-in-picture");
+  frame.setAttribute("referrerpolicy","strict-origin-when-cross-origin");
+  const shield=document.createElement("span");
+  shield.className="yt-clip-shield";shield.setAttribute("aria-hidden","true");
+  const stop=document.createElement("button");
+  stop.type="button";stop.className="yt-clip-stop";
+  stop.setAttribute("aria-label","إيقاف المقطع");stop.textContent="⏹ إيقاف";
+  box.prepend(frame);box.append(shield,stop);
+  ytApi().then(()=>{try{
+    if(!window.YT||!YT.Player||!box.isConnected)return;
+    box._ytPlayer=new YT.Player(frame.id,{events:{
+      onReady:e=>{box._ytReady=true;
+        try{if(goal)e.target.mute();e.target.seekTo(+start,true);e.target.pauseVideo();}catch(err){}
+        if(box._wantPlay)startClip(box);},
+      onStateChange:e=>{
+        if(e.data===1){ // PLAYING: only now reveal
+          box.classList.add("playing");
+          clearTimeout(box._ytLoadTimer);
+          clearTimeout(box._ytTimer);
+          box._ytTimer=setTimeout(()=>finishClip(box,true),
+            ((+end)-(+start)+12)*1000);
+          if(goal){startCrowd();
+            clearInterval(box._crowdWatch);
+            box._crowdWatch=setInterval(()=>{
+              if(!box.isConnected){clearInterval(box._crowdWatch);stopCrowd();}
+            },500);}
+        }else if(e.data===0){finishClip(box,true);} // ENDED
+        else if(e.data===2&&box._wantPlay&&!box._stopping){
+          // Unexpected pause (buffering/autoplay policy): resume so
+          // the pause overlay never sits on screen.
+          setTimeout(()=>{try{
+            if(box._wantPlay&&box.isConnected)box._ytPlayer.playVideo();
+          }catch(err){}},350);
+        }
+      }}});
+  }catch(err){}});
+}
+function startClip(box){
+  box._wantPlay=true;box._stopping=false;
+  if(box._ytReady&&box._ytPlayer){
+    try{
+      if(box.dataset.goal)box._ytPlayer.mute();
+      else if(box._ytPlayer.unMute)box._ytPlayer.unMute();
+      box._ytPlayer.seekTo(+box.dataset.start,true);
+      box._ytPlayer.playVideo();
+    }catch(e){}
+  }else{
+    clipBtnText(box,"جارٍ تحميل المقطع…");
+    preloadClip(box);
+    clearTimeout(box._ytLoadTimer);
+    box._ytLoadTimer=setTimeout(()=>{
+      if(box._wantPlay&&!box.classList.contains("playing")){
+        box._wantPlay=false;clipBtnText(box,"▶ شاهد المقطع");}
+    },12000);
+  }
+}
+function scanClips(root){
+  (root||document).querySelectorAll(".yt-clip[data-id]").forEach(preloadClip);
+}
+if(window.MutationObserver){
+  new MutationObserver(muts=>{
+    for(const m of muts)for(const n of m.addedNodes)
+      if(n.nodeType===1){if(n.matches&&n.matches(".yt-clip[data-id]"))preloadClip(n);
+        if(n.querySelectorAll)scanClips(n);}
+  }).observe(document.documentElement,{childList:true,subtree:true});
+}
 document.addEventListener("click",e=>{
   const full=e.target.closest(".yt-clip-full");
   const stop=e.target.closest(".yt-clip-stop");
@@ -492,8 +607,6 @@ document.addEventListener("click",e=>{
   const box=(full||stop||btn)&&e.target.closest(".yt-clip");
   if(!box)return;
   if(full){
-    // Enlarge the goal video: real fullscreen where allowed, else a
-    // fixed full-screen fallback class (e.g. iPhone Safari).
     if(document.fullscreenElement){document.exitFullscreen().catch(()=>{});return;}
     if(box.classList.contains("yt-clip-enlarged")){
       box.classList.remove("yt-clip-enlarged");
@@ -506,61 +619,8 @@ document.addEventListener("click",e=>{
     }else enlarge();
     return;
   }
-  const{id,start,end,label,thumb,goal}=box.dataset;
-  const replayHTML=()=>ytClipThumbHTML(id,+start,+end,label,true,thumb)
-    +(goal?ytClipFullBtnHTML():"");
-  clearTimeout(box._ytTimer);
-  clearInterval(box._crowdWatch);
-  if(stop){stopCrowd();box.innerHTML=replayHTML();return;}
-  const params=new URLSearchParams({autoplay:"1",start,end,
-    controls:"0",rel:"0",modestbranding:"1",playsinline:"1",
-    disablekb:"1",fs:"0",iv_load_policy:"3",enablejsapi:"1"});
-  if(location.origin&&location.origin!=="null")params.set("origin",location.origin);
-  if(goal)params.set("mute","1");
-  box.innerHTML=`<iframe class="yt-clip-frame" src="https://www.youtube-nocookie.com/embed/${id}?${params.toString()}" title="${esc(label||"مقطع فيديو")}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>
-    ${goal?'<span class="goal-threshold" aria-hidden="true"></span>':""}
-    <span class="yt-clip-shield" aria-hidden="true"></span>
-    ${goal?ytClipFullBtnHTML():""}
-    <button type="button" class="yt-clip-stop" aria-label="إيقاف المقطع">⏹ إيقاف</button>`;
-  if(goal){
-    startCrowd();
-    // Leaving the question (answer/board) re-renders and disconnects
-    // the box without a stop click — silence the crowd then too.
-    box._crowdWatch=setInterval(()=>{
-      if(!box.isConnected){clearInterval(box._crowdWatch);stopCrowd();}
-    },500);
-  }
-  // Swap back only when YouTube itself reports ENDED. A timer from
-  // the tap used to cut clips short on phones: iframe load + seek
-  // can eat several seconds, so the goal never arrived. The long
-  // fallback only covers the API script failing to load; YouTube's
-  // own end parameter still stops playback at the clip end.
-  let finished=false;
-  const finish=()=>{if(finished)return;finished=true;
-    clearTimeout(box._ytTimer);clearInterval(box._crowdWatch);
-    if(box.isConnected){stopCrowd();box.innerHTML=replayHTML();}};
-  box._ytTimer=setTimeout(finish,((+end)-(+start)+10)*1000);
-  const frame=box.querySelector("iframe.yt-clip-frame");
-  if(frame){
-    frame.id="ytclip-"+Math.random().toString(36).slice(2,10);
-    const attach=()=>{try{
-      if(window.YT&&YT.Player&&box.isConnected&&frame.isConnected)
-        new YT.Player(frame.id,{events:{onStateChange:e=>{
-          if(e.data===0)finish();}}});
-    }catch(err){}};
-    if(window.YT&&YT.Player)attach();
-    else{
-      if(!window._habwahYTApi){
-        window._habwahYTApi=new Promise(resolve=>{
-          const prev=window.onYouTubeIframeAPIReady;
-          window.onYouTubeIframeAPIReady=()=>{if(prev)prev();resolve();};
-          const s=document.createElement("script");
-          s.src="https://www.youtube.com/iframe_api";
-          s.onerror=()=>resolve();document.head.appendChild(s);});
-      }
-      window._habwahYTApi.then(attach);
-    }
-  }
+  if(stop){finishClip(box,true);return;}
+  if(btn)startClip(box);
 });
 function mediaHTML(url,kind,label,cls,thumb){
   if(!url)return"";
