@@ -517,6 +517,7 @@ document.addEventListener("click",e=>{
     disablekb:"1",fs:"0",iv_load_policy:"3"});
   if(goal)params.set("mute","1");
   box.innerHTML=`<iframe class="yt-clip-frame" src="https://www.youtube-nocookie.com/embed/${id}?${params.toString()}" title="${esc(label||"مقطع فيديو")}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    ${goal?'<span class="goal-threshold" aria-hidden="true"></span>':""}
     <span class="yt-clip-shield" aria-hidden="true"></span>
     ${goal?ytClipFullBtnHTML():""}
     <button type="button" class="yt-clip-stop" aria-label="إيقاف المقطع">⏹ إيقاف</button>`;
@@ -544,7 +545,7 @@ function mediaHTML(url,kind,label,cls,thumb){
     // only; the answer video gets no class/flag (colour + sound).
     const goal=/(^|\s)goal-bw(\s|$)/.test(cls||"");
     if(yt&&yt.end)return`<div class="media yt-clip ${cls||""}" data-id="${yt.id}" data-start="${yt.start}" data-end="${yt.end}" data-label="${esc(label||"مقطع فيديو")}" data-thumb="${esc(safeURL(thumb||""))}"${goal?' data-goal="1"':""}>${ytClipThumbHTML(yt.id,yt.start,yt.end,label,false,thumb)}${goal?ytClipFullBtnHTML():""}</div>`;
-    if(yt)return`<div class="media yt-clip ${cls||""}"><iframe class="yt-clip-frame" src="${esc(yt.embed+(goal?"&mute=1":""))}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>${goal?ytClipFullBtnHTML():""}</div>`;
+    if(yt)return`<div class="media yt-clip ${cls||""}"><iframe class="yt-clip-frame" src="${esc(yt.embed+(goal?"&mute=1":""))}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>${goal?'<span class="goal-threshold" aria-hidden="true"></span>':""}${goal?ytClipFullBtnHTML():""}</div>`;
     const src=safeURL(url);if(!src)return"";
     return`<video class="media ${cls||""}" controls${goal?" muted":""} src="${esc(src)}" aria-label="${label}"></video>`;}
   if(kind==="audio")return`<audio controls src="${esc(safeURL(url))}" aria-label="${label}" style="display:block;margin:.8rem auto"></audio>`;
