@@ -514,7 +514,8 @@ document.addEventListener("click",e=>{
   if(stop){stopCrowd();box.innerHTML=replayHTML();return;}
   const params=new URLSearchParams({autoplay:"1",start,end,
     controls:"0",rel:"0",modestbranding:"1",playsinline:"1",
-    disablekb:"1",fs:"0",iv_load_policy:"3"});
+    disablekb:"1",fs:"0",iv_load_policy:"3",enablejsapi:"1"});
+  if(location.origin&&location.origin!=="null")params.set("origin",location.origin);
   if(goal)params.set("mute","1");
   box.innerHTML=`<iframe class="yt-clip-frame" src="https://www.youtube-nocookie.com/embed/${id}?${params.toString()}" title="${esc(label||"مقطع فيديو")}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>
     ${goal?'<span class="goal-threshold" aria-hidden="true"></span>':""}
@@ -529,13 +530,37 @@ document.addEventListener("click",e=>{
       if(!box.isConnected){clearInterval(box._crowdWatch);stopCrowd();}
     },500);
   }
-  // Swap back to the replay thumbnail just after the clip ends.
-  // If the page re-rendered meanwhile, the box is disconnected and
-  // this is a no-op (timer effectively cleaned up).
-  box._ytTimer=setTimeout(()=>{
-    clearInterval(box._crowdWatch);
-    if(box.isConnected){stopCrowd();box.innerHTML=replayHTML();}
-  },((+end)-(+start)+1)*1000);
+  // Swap back only when YouTube itself reports ENDED. A timer from
+  // the tap used to cut clips short on phones: iframe load + seek
+  // can eat several seconds, so the goal never arrived. The long
+  // fallback only covers the API script failing to load; YouTube's
+  // own end parameter still stops playback at the clip end.
+  let finished=false;
+  const finish=()=>{if(finished)return;finished=true;
+    clearTimeout(box._ytTimer);clearInterval(box._crowdWatch);
+    if(box.isConnected){stopCrowd();box.innerHTML=replayHTML();}};
+  box._ytTimer=setTimeout(finish,((+end)-(+start)+10)*1000);
+  const frame=box.querySelector("iframe.yt-clip-frame");
+  if(frame){
+    frame.id="ytclip-"+Math.random().toString(36).slice(2,10);
+    const attach=()=>{try{
+      if(window.YT&&YT.Player&&box.isConnected&&frame.isConnected)
+        new YT.Player(frame.id,{events:{onStateChange:e=>{
+          if(e.data===0)finish();}}});
+    }catch(err){}};
+    if(window.YT&&YT.Player)attach();
+    else{
+      if(!window._habwahYTApi){
+        window._habwahYTApi=new Promise(resolve=>{
+          const prev=window.onYouTubeIframeAPIReady;
+          window.onYouTubeIframeAPIReady=()=>{if(prev)prev();resolve();};
+          const s=document.createElement("script");
+          s.src="https://www.youtube.com/iframe_api";
+          s.onerror=()=>resolve();document.head.appendChild(s);});
+      }
+      window._habwahYTApi.then(attach);
+    }
+  }
 });
 function mediaHTML(url,kind,label,cls,thumb){
   if(!url)return"";
