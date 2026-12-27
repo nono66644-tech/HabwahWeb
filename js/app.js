@@ -466,39 +466,87 @@ function ytClipThumbHTML(id,start,end,label,replay,thumb){
   return`<button type="button" class="yt-clip-btn" aria-label="${esc(text)}">
     ${img}<span class="yt-clip-play">${esc(text)}</span></button>`;
 }
+// من سجل الهدف question clip: YouTube is muted (commentary would name
+// the scorer) and a synthesized crowd ambience loops instead. The
+// answer clip has no goal flag, so it plays in colour with its sound.
+let _crowdAudio=null;
+function startCrowd(){
+  try{
+    if(!_crowdAudio){_crowdAudio=new Audio("assets/crowd-cheer.mp3");
+      _crowdAudio.loop=true;_crowdAudio.preload="auto";_crowdAudio.volume=.55;}
+    _crowdAudio.currentTime=0;
+    const played=_crowdAudio.play();
+    if(played&&played.catch)played.catch(()=>{});
+  }catch(e){}
+}
+function stopCrowd(){
+  if(_crowdAudio)try{_crowdAudio.pause();_crowdAudio.currentTime=0;}catch(e){}
+}
+function ytClipFullBtnHTML(){
+  return`<button type="button" class="yt-clip-full" aria-label="تكبير الفيديو">⛶</button>`;
+}
 document.addEventListener("click",e=>{
+  const full=e.target.closest(".yt-clip-full");
   const stop=e.target.closest(".yt-clip-stop");
   const btn=e.target.closest(".yt-clip-btn");
-  const box=(stop||btn)&&e.target.closest(".yt-clip");
+  const box=(full||stop||btn)&&e.target.closest(".yt-clip");
   if(!box)return;
-  const{id,start,end,label,thumb}=box.dataset;
-  clearTimeout(box._ytTimer);
-  if(stop){
-    box.innerHTML=ytClipThumbHTML(id,+start,+end,label,true,thumb);
+  if(full){
+    // Enlarge the goal video: real fullscreen where allowed, else a
+    // fixed full-screen fallback class (e.g. iPhone Safari).
+    if(document.fullscreenElement){document.exitFullscreen().catch(()=>{});return;}
+    if(box.classList.contains("yt-clip-enlarged")){
+      box.classList.remove("yt-clip-enlarged");
+      full.setAttribute("aria-label","تكبير الفيديو");return;}
+    const enlarge=()=>{box.classList.add("yt-clip-enlarged");
+      full.setAttribute("aria-label","تصغير الفيديو");};
+    if(box.requestFullscreen){
+      const req=box.requestFullscreen();
+      if(req&&req.catch)req.catch(enlarge);
+    }else enlarge();
     return;
   }
+  const{id,start,end,label,thumb,goal}=box.dataset;
+  const replayHTML=()=>ytClipThumbHTML(id,+start,+end,label,true,thumb)
+    +(goal?ytClipFullBtnHTML():"");
+  clearTimeout(box._ytTimer);
+  clearInterval(box._crowdWatch);
+  if(stop){stopCrowd();box.innerHTML=replayHTML();return;}
   const params=new URLSearchParams({autoplay:"1",start,end,
     controls:"0",rel:"0",modestbranding:"1",playsinline:"1",
     disablekb:"1",fs:"0",iv_load_policy:"3"});
+  if(goal)params.set("mute","1");
   box.innerHTML=`<iframe class="yt-clip-frame" src="https://www.youtube-nocookie.com/embed/${id}?${params.toString()}" title="${esc(label||"مقطع فيديو")}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>
     <span class="yt-clip-shield" aria-hidden="true"></span>
+    ${goal?ytClipFullBtnHTML():""}
     <button type="button" class="yt-clip-stop" aria-label="إيقاف المقطع">⏹ إيقاف</button>`;
+  if(goal){
+    startCrowd();
+    // Leaving the question (answer/board) re-renders and disconnects
+    // the box without a stop click — silence the crowd then too.
+    box._crowdWatch=setInterval(()=>{
+      if(!box.isConnected){clearInterval(box._crowdWatch);stopCrowd();}
+    },500);
+  }
   // Swap back to the replay thumbnail just after the clip ends.
   // If the page re-rendered meanwhile, the box is disconnected and
   // this is a no-op (timer effectively cleaned up).
   box._ytTimer=setTimeout(()=>{
-    if(box.isConnected)
-      box.innerHTML=ytClipThumbHTML(id,+start,+end,label,true,thumb);
+    clearInterval(box._crowdWatch);
+    if(box.isConnected){stopCrowd();box.innerHTML=replayHTML();}
   },((+end)-(+start)+1)*1000);
 });
 function mediaHTML(url,kind,label,cls,thumb){
   if(!url)return"";
   if(kind==="video"){
     const yt=youtubeClip(url);
-    if(yt&&yt.end)return`<div class="media yt-clip ${cls||""}" data-id="${yt.id}" data-start="${yt.start}" data-end="${yt.end}" data-label="${esc(label||"مقطع فيديو")}" data-thumb="${esc(safeURL(thumb||""))}">${ytClipThumbHTML(yt.id,yt.start,yt.end,label,false,thumb)}</div>`;
-    if(yt)return`<div class="media yt-clip ${cls||""}"><iframe class="yt-clip-frame" src="${esc(yt.embed)}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+    // goal-bw is set by qMedia for the من سجل الهدف QUESTION video
+    // only; the answer video gets no class/flag (colour + sound).
+    const goal=/(^|\s)goal-bw(\s|$)/.test(cls||"");
+    if(yt&&yt.end)return`<div class="media yt-clip ${cls||""}" data-id="${yt.id}" data-start="${yt.start}" data-end="${yt.end}" data-label="${esc(label||"مقطع فيديو")}" data-thumb="${esc(safeURL(thumb||""))}"${goal?' data-goal="1"':""}>${ytClipThumbHTML(yt.id,yt.start,yt.end,label,false,thumb)}${goal?ytClipFullBtnHTML():""}</div>`;
+    if(yt)return`<div class="media yt-clip ${cls||""}"><iframe class="yt-clip-frame" src="${esc(yt.embed+(goal?"&mute=1":""))}" title="${esc(label||"فيديو يوتيوب")}" loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>${goal?ytClipFullBtnHTML():""}</div>`;
     const src=safeURL(url);if(!src)return"";
-    return`<video class="media ${cls||""}" controls src="${esc(src)}" aria-label="${label}"></video>`;}
+    return`<video class="media ${cls||""}" controls${goal?" muted":""} src="${esc(src)}" aria-label="${label}"></video>`;}
   if(kind==="audio")return`<audio controls src="${esc(safeURL(url))}" aria-label="${label}" style="display:block;margin:.8rem auto"></audio>`;
   const card=secretCardHTML(url,cls);if(card)return card;
   if(!safeURL(url))return"";
