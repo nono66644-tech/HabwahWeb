@@ -49,6 +49,14 @@ main{max-width:1280px;margin:0 auto;padding:1.4rem 1.1rem 7rem}
 .yt-clip-frame{position:absolute;left:0;top:-35%;width:100%;height:170%;border:0;background:#000}
 .yt-clip-shield{position:absolute;inset:0;z-index:2}
 .yt-clip-stop{position:absolute;z-index:3;bottom:.6rem;inset-inline-end:.6rem;padding:.35rem .9rem;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;font-weight:800}
+
+/* من سجل الهدف: high-contrast B/W question clip (Seen Jeem look),
+   colour on answer. Covers hide broadcast name/score graphics. */
+.yt-clip.goal-bw .yt-clip-frame{filter:grayscale(1) contrast(2.6) brightness(1.35)}
+.yt-clip.goal-bw .yt-clip-btn img{filter:grayscale(1) contrast(2.6) brightness(1.35)}
+.yt-clip.goal-bw::before{content:"حبوة";position:absolute;z-index:2;top:0;left:0;width:34%;height:16%;background:#111;color:#f5a623;display:grid;place-items:center;font-weight:900;border-bottom-right-radius:14px}
+.yt-clip.goal-bw::after{content:"";position:absolute;z-index:2;bottom:0;left:0;right:0;height:17%;background:linear-gradient(90deg,#f5a623,#e07b1f)}
+.yt-clip.goal-bw .yt-clip-stop{z-index:3;bottom:19%}
 .winner{text-align:center;padding:3rem 1rem}.trophy{font-size:6rem}.winner h1{font-size:clamp(2.4rem,7vw,4.5rem)}
 .confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden}.confetti i{position:absolute;top:-20px;width:12px;height:18px;animation:fall 3.2s linear forwards}@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
 .tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}.tabs button.active{background:var(--orange);color:#000;font-weight:900}
