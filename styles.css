@@ -50,13 +50,21 @@ main{max-width:1280px;margin:0 auto;padding:1.4rem 1.1rem 7rem}
 .yt-clip-shield{position:absolute;inset:0;z-index:2}
 .yt-clip-stop{position:absolute;z-index:3;bottom:.6rem;inset-inline-end:.6rem;padding:.35rem .9rem;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;font-weight:800}
 
-/* من سجل الهدف: high-contrast B/W question clip (Seen Jeem look),
-   colour on answer. Covers hide broadcast name/score graphics. */
-.yt-clip.goal-bw .yt-clip-frame{top:0;height:100%;filter:grayscale(1) contrast(2.6) brightness(1.35)}
-.yt-clip.goal-bw .yt-clip-btn img{filter:grayscale(1) contrast(2.6) brightness(1.35)}
-.yt-clip.goal-bw::before{content:"حبوة";position:absolute;z-index:2;top:0;left:0;width:100%;height:18%;background:#111;color:#f5a623;display:grid;place-items:center;font-weight:900;border-bottom-right-radius:14px}
-.yt-clip.goal-bw::after{content:"";position:absolute;z-index:2;bottom:0;left:0;right:0;height:17%;background:linear-gradient(90deg,#f5a623,#e07b1f)}
-.yt-clip.goal-bw .yt-clip-stop{z-index:3;bottom:19%}
+/* من سجل الهدف: cartoon-sketch threshold question clip (SVG
+   #habwah-goal-sketch in index.html: saturate 0 + discrete bands),
+   colour on answer. First filter line is the no-SVG-filter fallback. */
+.yt-clip.goal-bw .yt-clip-frame{top:0;height:100%;filter:grayscale(1) contrast(2.2) brightness(1.25);filter:url("#habwah-goal-sketch") contrast(1.06)}
+.yt-clip.goal-bw .yt-clip-btn img,video.media.goal-bw{filter:grayscale(1) contrast(2.2) brightness(1.25);filter:url("#habwah-goal-sketch") contrast(1.06)}
+/* Slim covers only: hide broadcast name/score graphics, keep the play visible */
+.yt-clip.goal-bw::before{content:"حبوة";position:absolute;z-index:2;top:0;left:0;right:0;height:9%;background:rgba(17,17,17,.96);color:#f5a623;display:grid;place-items:center;font-size:.8rem;font-weight:900;letter-spacing:.02em}
+.yt-clip.goal-bw::after{content:"";position:absolute;z-index:2;bottom:0;left:0;right:0;height:8%;background:rgba(17,17,17,.96);border-top:2px solid #f5a623}
+.yt-clip.goal-bw .yt-clip-stop{z-index:3;bottom:calc(8% + .45rem)}
+/* Pinch-to-zoom + pan on the WHOLE page (visual-viewport zoom), incl. question screens */
+html,body,main,.question-page,.sj-qpage,.sj-q-main,.sj-q-frame,.sj-q-body,.yt-clip,.yt-clip-shield,.yt-clip-frame{touch-action:pan-x pan-y pinch-zoom}
+/* Goal video enlarge/fullscreen */
+.yt-clip-full{position:absolute;z-index:4;bottom:calc(8% + .45rem);inset-inline-start:.6rem;width:2.4rem;height:2.4rem;padding:0;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;font-weight:900;font-size:1.05rem;line-height:1;display:grid;place-items:center}
+.yt-clip:fullscreen{width:100%;height:100%;max-height:none;aspect-ratio:auto;border-radius:0;background:#000}
+.yt-clip.yt-clip-enlarged{position:fixed;inset:0;width:100dvw;height:100dvh;max-height:none;aspect-ratio:auto;border-radius:0;background:#000;z-index:9999;margin:0}
 .winner{text-align:center;padding:3rem 1rem}.trophy{font-size:6rem}.winner h1{font-size:clamp(2.4rem,7vw,4.5rem)}
 .confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden}.confetti i{position:absolute;top:-20px;width:12px;height:18px;animation:fall 3.2s linear forwards}@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
 .tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}.tabs button.active{background:var(--orange);color:#000;font-weight:900}

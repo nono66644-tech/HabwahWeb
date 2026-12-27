@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes, viewport-fit=cover">
 <title>حبوة | لعبة مسابقات</title>
 <meta name="description" content="حبوة — لعبة مسابقات عربية لفريقين، 6 فئات و36 سؤالاً، لوحة تحكم ووضع تلفزيون.">
 <link rel="icon" type="image/png" href="assets/favicon-192.png">
@@ -32,10 +32,22 @@
 @keyframes bspin{to{transform:rotate(360deg)}}
 @media(max-width:640px){.sj-hero{padding-top:1.4rem}.sj-arc{gap:.3rem}.sj-arc-card{min-height:92px}.arc-red{min-height:126px}.sj-nav{display:none}}
 </style>
-<link rel="preload" as="style" href="styles.css?v=20261227goal148" onload="this.onload=null;this.rel='stylesheet'">
-<noscript><link rel="stylesheet" href="styles.css?v=20261227goal148"></noscript>
+<link rel="preload" as="style" href="styles.css?v=20261227goal149" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="styles.css?v=20261227goal149"></noscript>
 </head>
 <body>
+<!-- من سجل الهدف: cartoon-sketch threshold for the QUESTION clip only
+     (grayscale, then posterised into discrete grey bands). Answer stays colour. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+<filter id="habwah-goal-sketch" color-interpolation-filters="sRGB">
+<feColorMatrix type="saturate" values="0"/>
+<feComponentTransfer>
+<feFuncR type="discrete" tableValues="0 0 0.08 0.92 1 1"/>
+<feFuncG type="discrete" tableValues="0 0 0.08 0.92 1 1"/>
+<feFuncB type="discrete" tableValues="0 0 0.08 0.92 1 1"/>
+</feComponentTransfer>
+</filter>
+</defs></svg>
 <header class="topbar">
   <div class="topbar-start">
     <button id="menuBtn" class="menu-btn" aria-label="القائمة" aria-expanded="false">☰</button>
@@ -86,8 +98,8 @@
 </div></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card" id="modalCard"></div></div>
-<script defer src="js/data.js?v=20261227goal148"></script>
-<script defer src="js/cloud.js?v=20261227goal148"></script>
-<script defer src="js/app.js?v=20261227goal148"></script>
+<script defer src="js/data.js?v=20261227goal149"></script>
+<script defer src="js/cloud.js?v=20261227goal149"></script>
+<script defer src="js/app.js?v=20261227goal149"></script>
 </body>
 </html>
