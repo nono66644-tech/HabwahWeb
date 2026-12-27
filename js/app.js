@@ -84,11 +84,11 @@ function migrateState(){
 }
 // Designed category art: rich gradient + big icon (never a wrong photo)
 const CAT_ART={football:["#0a7a3d","#063f3a"],wala:["#7c3aed","#2b1d6e"],
- general:["#f59e0b","#b45309"],history:["#92400e","#451a03"],geo:["#0284c7","#0c4a6e"],
- screen:["#be123c","#500724"],science:["#0d9488","#134e4a"],food:["#ea580c","#7c2d12"],
+ general:["#f5600b","#b42509"],history:["#921d0e","#450803"],geo:["#0284c7","#0c4a6e"],
+ screen:["#be123c","#500724"],science:["#0d9488","#134e4a"],food:["#ea1d0c","#7c1213"],
  letters:["#2563eb","#172554"],blur:["#64748b","#1e293b"],order:["#db2777","#500724"],
- nodots:["#65a30d","#365314"],wordtypes:["#0891b2","#164e63"],lista:["#d97706","#451a03"],
- "wala-football":["#0a7a3d","#2b1d6e"],restaurants:["#e63329","#7c2d12"],prophets:["#0d9488","#134e4a"]};
+ nodots:["#65a30d","#365314"],wordtypes:["#0891b2","#164e63"],lista:["#d93f06","#450803"],
+ "wala-football":["#0a7a3d","#2b1d6e"],restaurants:["#e63329","#7c1213"],prophets:["#0d9488","#134e4a"]};
 function catArt(c,cls,light){
   if(c&&c.image)return `<img class="${cls||""}" src="${esc(safeURL(c.image))}" alt="">`;
   if(light)return `<span class="cat-art cat-art-light ${cls||""}" aria-hidden="true"><i>${esc(c?c.icon||"❓":"❓")}</i></span>`;
@@ -1916,7 +1916,7 @@ function finishGame(){
 function renderWinner(){
   if(!game){nav("home");return;}
   const[a,b]=game.teams,winner=a.score===b.score?null:(a.score>b.score?a:b);
-  const colors=["#ffc21c","#ff7a1a","#ff4d8d","#00c2a8","#2ea6ff"];
+  const colors=["#ffc21c","#ff3d1a","#ff4d8d","#00c2a8","#2ea6ff"];
   app.innerHTML=`<div class="confetti">${Array.from({length:60},(_,i)=>
     `<i style="left:${Math.random()*100}%;background:${colors[i%5]};animation-delay:${Math.random()}s"></i>`).join("")}</div>
   <section class="winner"><div class="trophy">🏆</div>
@@ -2675,7 +2675,7 @@ function bindPasswordTools(root){
     const update=()=>{
       const sc=passwordStrength(input.value);
       if(meter){meter.style.width=(sc*20)+"%";
-        meter.style.background=sc<=1?"#e63329":sc<=2?"#f59e0b":sc<=3?"#eab308":"#00a651";}
+        meter.style.background=sc<=1?"#e63329":sc<=2?"#f5600b":sc<=3?"#eab308":"#00a651";}
       if(label)label.textContent=!input.value?"":sc<=1?"ضعيفة جداً":sc<=2?"ضعيفة":sc<=3?"متوسطة":sc<=4?"قوية":"قوية جداً";
     };
     input.addEventListener("input",update);update();
