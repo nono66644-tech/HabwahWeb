@@ -60,8 +60,8 @@ main{max-width:1280px;margin:0 auto;padding:1.4rem 1.1rem 7rem}
    silhouettes (Seen Jeem sketch look). The .goal-threshold overlay
    adds a backdrop-filter pass where supported; where it is not,
    the iframe chain alone still gives the full effect. */
-.yt-clip.goal-bw .yt-clip-frame{top:0;height:100%;filter:invert(1) grayscale(1) blur(1px) brightness(1.35) contrast(3)}
-.yt-clip.goal-bw .yt-clip-btn img,video.media.goal-bw{filter:invert(1) grayscale(1) blur(1px) brightness(1.35) contrast(3)}
+.yt-clip.goal-bw .yt-clip-frame{top:0;height:100%;filter:invert(1) grayscale(1) blur(1px) brightness(1.12) contrast(2.2)}
+.yt-clip.goal-bw .yt-clip-btn img,video.media.goal-bw{filter:invert(1) grayscale(1) blur(1px) brightness(1.12) contrast(2.2)}
 .yt-clip.goal-bw .goal-threshold{display:none}
 /* Slim covers only: hide broadcast name/score graphics, keep the play visible */
 .yt-clip.goal-bw::before{content:"حبوة";position:absolute;z-index:2;top:0;left:0;right:0;height:18%;background:rgba(17,17,17,.98);color:#f5a623;display:grid;place-items:center;font-size:.8rem;font-weight:900;letter-spacing:.02em}
