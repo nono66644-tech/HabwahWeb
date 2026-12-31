@@ -858,37 +858,34 @@ $("#tvBtn").onclick=async()=>{document.body.classList.toggle("tv");
 // ── Home (Seen Jeem-style layout, Habwah branding) ──────────────
 let homeCatIdx=0;
 const HOME_EXPLAIN=[
- {name:"ولا كلمة",type:"wala",desc:"شخص واحد يمسح الباركود ويرى الصورة والاسم سراً، ويمثّل لفريقه دون أن ينطق ولا كلمة، والبقية يخمّنون."},
- {name:"وضح شوي",type:"blur",desc:"صورة مموهة قيمتها 600، وكل «وضحلي أكثر» توضح الصورة أكثر وتنقص القيمة 200."},
- {name:"بدون نقاط",type:"nodots",desc:"نص عربي بدون نقاط على الحروف، اقرأه صح وخمّن المقصود."},
- {name:"جماد / حيوان / نبات",type:"wordtypes",desc:"كلمة ناقصها حرف، مع نوعها: جماد أو حيوان أو نبات أو إنسان. أكمل الحرف والكلمة."},
- {name:"ترتيب",type:"order",desc:"أربعة عناصر مبعثرة، رتّبها بالترتيب الصحيح قبل ما يخلص وقتكم."},
- {name:"حروف",type:"letters",desc:"سؤال إجابته تبدأ بحرف محدد يظهر مضيئاً في شبكة الحروف."},
- {name:"اللستة",type:"lista",desc:"عندكم 30 ثانية تذكرون أكبر عدد من الإجابات الصحيحة بـ3600 نقطة، والقائمة تظهر في الإجابة."},
- {name:"ولا كلمة كروية",type:"wala",desc:"شخص واحد يمسح الباركود ويرى اسم اللاعب سراً، ويمثّله لفريقه دون أن ينطق ولا كلمة."},
- {name:"مطاعم السعودية",type:"standard",desc:"خمّن اسم المطعم السعودي من الوجبة أو التلميح، من البيك إلى شاورمر."},
- {name:"قصص الأنبياء",type:"standard",desc:"أسئلة من قصص الأنبياء عليهم السلام ومعجزاتهم وأقوامهم."},
- {name:"تحدي اللاعبين",type:"football",desc:"أسئلة كرة قدم ولاعبين: من يعرف أكثر عن الملاعب والبطولات والنجوم؟"},
- {name:"خمن الفنان",type:"screen",desc:"أسئلة أفلام ومسلسلات وفنانين: خمّن العمل أو الفنان من التلميحات."}
+ {name:"ولا كلمة",catId:"wala",desc:"شخص واحد يمسح الباركود ويرى الصورة والاسم سراً، ويمثّل لفريقه دون أن ينطق ولا كلمة، والبقية يخمّنون."},
+ {name:"وضح شوي",catId:"blur",desc:"صورة مموهة قيمتها 600، وكل «وضحلي أكثر» توضح الصورة أكثر وتنقص القيمة 200."},
+ {name:"بدون نقاط",catId:"nodots",desc:"نص عربي بدون نقاط على الحروف، اقرأه صح وخمّن المقصود."},
+ {name:"جماد نبات إنسان",catId:"wordtypes",desc:"صفوف كلمات ناقصها حروف، مع نوع كل كلمة: إنسان أو حيوان أو جماد أو نبات أو بلاد. خمّن الكلمات من الحروف الظاهرة."},
+ {name:"ترتيب",catId:"order",desc:"أربعة عناصر مبعثرة، رتّبها بالترتيب الصحيح قبل ما يخلص وقتكم."},
+ {name:"حروف",catId:"letters-general",desc:"سؤال إجابته تبدأ بحرف محدد يظهر مضيئاً في شبكة الحروف."},
+ {name:"اللستة",catId:"lista",desc:"عندكم 30 ثانية تذكرون أكبر عدد من الإجابات الصحيحة بـ3600 نقطة، والقائمة تظهر في الإجابة."},
+ {name:"ولا كلمة كروية",catId:"wala-football",desc:"شخص واحد يمسح الباركود ويرى اسم اللاعب سراً، ويمثّله لفريقه دون أن ينطق ولا كلمة."},
+ {name:"مطاعم الرياض",catId:"riyadh-restaurants",image:"https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f2/Herfy_Meal.jpg/1280px-Herfy_Meal.jpg",desc:"خمّن اسم المطعم من الوجبة أو التلميح، من البيك إلى شاورمر."},
+ {name:"السيرة النبوية",catId:"seerah",image:"https://upload.wikimedia.org/wikipedia/commons/thumb/d/d4/Quba_Mosque_%282024%29.jpg/960px-Quba_Mosque_%282024%29.jpg",desc:"أسئلة من السيرة النبوية: أحداثها وشخصياتها وغزواتها."},
+ {name:"كأس العالم",catId:"world-cup",image:"https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/FIFA_World_Cup_Trophy_photo_by_Djuradj_Vujcic.jpg/960px-FIFA_World_Cup_Trophy_photo_by_Djuradj_Vujcic.jpg",desc:"أسئلة كأس العالم: المنتخبات واللاعبين والنهائيات والأرقام."},
+ {name:"باب الحارة",catId:"bab-alhara",image:"assets/bab-audit-20261226/200-02-q.jpg",desc:"أسئلة صعبة من باب الحارة: الشخصيات والمشاهد والأحداث."}
 ];
 function explainCat(item){
-  return S.categories.find(c=>c.name===item.name)
-    ||S.categories.find(c=>catType(c)===item.type)
-    ||S.categories.find(c=>c.id===item.type)||S.categories[0];
+  // Exact category only. The old type fallback matched the first
+  // "standard" category (الهلال stadium) for مطاعم/قصص الأنبياء and
+  // categories[0] (ولا كلمة) for تحدي اللاعبين/خمن الفنان.
+  return catById(item.catId)||null;
+}
+function explainArt(item,cat,cls){
+  if(item.image)return `<img class="${cls||""}" src="${esc(safeURL(item.image))}" alt="${esc(item.name)}">`;
+  return catArt(cat,cls);
 }
 function renderHome(){
   ensureState();
   const item=HOME_EXPLAIN[homeCatIdx%HOME_EXPLAIN.length];
   const cat=explainCat(item);
   const activationOn=S.activation&&S.activation.enabled;
-  const arc=[
-    ["games","ألعاب حبوة","arc-teal",""],
-    ["ramadan","رمضانيات","arc-black",""],
-    ["tournament","إنشاء بطولة","arc-white","🏆"],
-    ["create","إنشاء لعبة","arc-red arc-tall","+"],
-    ["worldcup","كأس العالم","arc-green",""],
-    ["kids","حبوة كيدز","arc-yellow",""],
-    ["students","حبوة STUDENTS","arc-blue",""]];
   const faqs=[
     ["كيف أنشئ لعبة؟","اضغط «إنشاء لعبة»، اختر ٦ فئات (كل فريق يختار ٣)، حدّد معلومات الفرق ووسائل المساعدة، وابدأ اللعب."],
     ["هل فيه تجربة مجانية؟","ايه، لكل حساب لعبة تجريبية مجانية وحدة، وأسئلة اللعبة التجريبية ثابتة وتتكرر. بعدها تفعّل كود لعب أو باقة عشان تكمل."],
@@ -909,22 +906,17 @@ function renderHome(){
     ${trialNoticeHTML()}
     ${activationOn&&isOwner()?`<div class="balance-card"><span>رصيد الألعاب الجديدة</span><strong>${balance()??"—"}</strong><button id="actOpen">كود التفعيل</button></div>`:""}
   </section>
-  <section class="sj-arc-wrap" aria-label="أقسام حبوة">
-    <div class="sj-arc">${arc.map(([id,label,cls,mark])=>`
-      <button class="sj-arc-card ${cls}" data-home-action="${id}">
-        ${mark?`<span class="sj-arc-mark">${mark}</span>`:""}<span>${label}</span></button>`).join("")}
-    </div>
+  <section class="sj-arc-wrap" aria-label="إنشاء لعبة">
+    <button class="sj-create-big" data-home-action="create">
+      <span class="sj-create-plus" aria-hidden="true">+</span>
+      <span class="sj-create-label">إنشاء لعبة</span>
+      <span class="sj-create-sub">٦ فئات • ٣٦ سؤال • فريق ضد فريق</span>
+    </button>
   </section>
   <section class="sj-section sj-intro">
     <h2>حبوة</h2>
     <p>لعبة مسابقات جماعية لفريقين، فيها فئات كثيرة وأسئلة متنوعة تناسب الكبار والطلاب والصغار.
     اختاروا فئاتكم، تنافسوا على ٣٦ سؤال، واستخدموا وسائل المساعدة بذكاء عشان تفوزون.</p>
-    <div class="sj-video-frame">
-      <video class="sj-video" controls preload="none" playsinline
-        poster="https://habwah.pages.dev/assets/how-to-play-poster.jpg"
-        src="https://habwah.pages.dev/assets/how-to-play.mp4"
-        aria-label="فيديو شرح لعبة حبوة"></video>
-    </div>
     <button class="sj-btn-red sj-btn-wide" id="buyPlay">${(!isOwner()&&trialLeft()<=0&&!(balance()>0))?"اشتر باقة والعب":(!isOwner()&&trialLeft()>0?"إنشاء لعبة — تجريبية مجانية":"إنشاء لعبة")}</button>
   </section>
   <section class="sj-section sj-explain">
@@ -933,7 +925,7 @@ function renderHome(){
     <div class="sj-slider">
       <button class="sj-arrow" id="explainPrev" aria-label="الفئة السابقة">›</button>
       <figure class="sj-explain-card">
-        ${catArt(cat,"sj-explain-art")}
+        ${explainArt(item,cat,"sj-explain-art")}
         <figcaption>${esc(item.name)}</figcaption>
       </figure>
       <button class="sj-arrow" id="explainNext" aria-label="الفئة التالية">‹</button>
@@ -1009,7 +1001,7 @@ function renderHome(){
   $("#explainNext").onclick=()=>{homeCatIdx=(homeCatIdx+1)%HOME_EXPLAIN.length;renderHome();
     document.querySelector(".sj-explain").scrollIntoView();};
   $("#explainStart").onclick=()=>{
-    openModal(`${catArt(cat,"media cat-art-modal")}
+    openModal(`${explainArt(item,cat,"media cat-art-modal")}
       <h2>${esc(item.name)}</h2><p class="muted" style="font-size:1.1rem;line-height:1.8">${esc(item.desc)}</p>
       <div class="row" style="justify-content:center">
       <button class="btn-primary" id="explainCreate">العب بهذه الفئة</button>
@@ -1027,18 +1019,42 @@ function startSetup(presetCats,replay,replayBoard){
     teams:[{name:"الفريق الأول",players:""},{name:"الفريق الثاني",players:""}]};
   nav("setup");
 }
+function catRemaining(c){
+  const fresh=qsOf(c.id).filter(q=>!isPlayed(q));
+  const games=catType(c)==="lista"?Math.floor(fresh.length/6)
+    :Math.min(...[200,400,600].map(pt=>Math.floor(fresh.filter(q=>q.points===pt).length/2)));
+  return {questions:fresh.length,games:Math.max(0,games)};
+}
+function catExhausted(c){
+  // Trial-funded starts use fixed trial questions, exact replay
+  // reuses its board: neither is blocked by fresh-question counts.
+  if(setup&&setup.replay&&setup.replayCats&&setup.replayCats.includes(c.id))return false;
+  if(!isOwner()&&trialLeft()>0)return false;
+  return catRemaining(c).games<1;
+}
+function catDesc(c){
+  const item=HOME_EXPLAIN.find(x=>x.catId===c.id);
+  if(item)return item.desc;
+  if(catType(c)!=="standard")return "فئة خاصة: "+(SPECIAL_LABELS[catType(c)]||c.name);
+  return "أسئلة "+c.name+" بنقاط 200 و400 و600، سؤالان من كل قيمة في اللعبة.";
+}
 function setupCatCard(c){
   const sel=setup.cats.includes(c.id),special=catType(c)!=="standard";
   const pickIdx=setup.cats.indexOf(c.id);
   const pickLabel=sel?(pickIdx<3?"الفريق الأول":"الفريق الثاني"):"";
-  return `<button class="setup-cat ${sel?"selected":""}" data-cat="${esc(c.id)}" data-name="${esc(c.name)}"
-      aria-pressed="${sel}">
+  const rem=catRemaining(c),exhausted=!sel&&catExhausted(c);
+  return `<div class="setup-cat-wrap ${sel?"selected":""} ${exhausted?"exhausted":""}" data-name="${esc(c.name)}">
+    <button type="button" class="setup-cat ${sel?"selected":""}" data-cat="${esc(c.id)}" data-name="${esc(c.name)}"
+      aria-pressed="${sel}" ${exhausted?"disabled":""}>
     <span class="setup-cat-img">${catArt(c,"setup-cat-art")}
       ${sel?`<span class="setup-check">✓</span><span class="setup-pick-team ${pickIdx<3?"t1":"t2"}">${pickLabel}</span>`:""}
-      ${special?`<span class="setup-type-badge">${esc(SPECIAL_LABELS[catType(c)]||"خاصة")}</span>`:""}</span>
+      ${special?`<span class="setup-type-badge">${esc(SPECIAL_LABELS[catType(c)]||"خاصة")}</span>`:""}
+      <span class="setup-games-badge">${exhausted?"خلصت أسئلتها":"باقي "+rem.games+" لعبة"}</span></span>
     <span class="setup-cat-strip">${esc(c.icon||"")} ${esc(c.name)}</span>
-    <span class="setup-cat-meta">${qsOf(c.id).filter(q=>!isPlayed(q)).length} سؤال باقي لك · ${esc(c.group||"عامة")}</span>
-  </button>`;
+    <span class="setup-cat-meta">${rem.questions} سؤال باقي لك · ${esc(c.group||"عامة")}</span>
+    </button>
+    <button type="button" class="setup-cat-info" data-cat-info="${esc(c.id)}" aria-label="معلومات عن ${esc(c.name)}">i</button>
+  </div>`;
 }
 function renderSetup(){
   if(!setup)startSetup();
@@ -1054,8 +1070,9 @@ function renderSetup(){
   <div class="setup-head">
     <button type="button" class="back-btn" data-back>› رجوع</button>
     <h1>إنشاء لعبة</h1>
-    <h2>اختر فئاتكم — كل فريق ٣ فئات <span class="setup-count">${setup.cats.length}/6</span></h2>
-    <span class="muted setup-head-hint">أول ٣ للفريق الأول، والثلاث اللي بعدها للفريق الثاني</span>
+    <h2>اختر فئاتكم <span class="setup-count">${setup.cats.length}/6</span></h2>
+    <span class="muted setup-head-hint">٣ لفريقك و٣ للمنافس، ٦ فئات بـ٣٦ سؤال — أول ٣ للفريق الأول، والثلاث اللي بعدها للفريق الثاني</span>
+    <div class="setup-team-counts"><span class="t1">الفريق الأول: ${Math.min(3,setup.cats.length)}/3</span><span class="t2">الفريق الثاني: ${Math.max(0,setup.cats.length-3)}/3</span></div>
     ${trialNoticeHTML()}
     ${fsBtn()}
   </div>
@@ -1066,8 +1083,8 @@ function renderSetup(){
     <button id="randomCats" class="btn-teal">🎲 اختيار عشوائي</button>
   </div>
   ${Object.entries(byGroup).map(([g,list])=>`
-    <h3 class="setup-group-title">${esc(g)}</h3>
-    <div class="setup-cats">${list.map(setupCatCard).join("")}</div>`).join("")
+    <section class="setup-group"><h3 class="setup-group-title">${esc(g)}</h3>
+    <div class="setup-cats">${list.map(setupCatCard).join("")}</div></section>`).join("")
     ||'<p class="muted">لا فئات مطابقة للبحث/التصفية</p>'}
   <div class="setup-pinbar">
     <strong>الفئات المختارة: ${setup.cats.length}/6</strong>
@@ -1098,10 +1115,21 @@ function renderSetup(){
     else if(setup.cats.length<6)setup.cats.push(id);else return toast("اخترت 6 فئات بالفعل");
     renderSetup();});
   $$("[data-filter]").forEach(b=>b.onclick=()=>{syncTeams();setup.filter=b.dataset.filter;renderSetup();});
+  $$("[data-cat-info]").forEach(b=>b.onclick=()=>{
+    const c=catById(b.dataset.catInfo);if(!c)return;
+    const rem=catRemaining(c);
+    openModal(`<h2>${esc(c.icon||"")} ${esc(c.name)}</h2>
+      <p class="muted" style="font-size:1.05rem;line-height:1.8">${esc(catDesc(c))}</p>
+      <p class="muted">باقي لك ${rem.questions} سؤال · يكفي ${rem.games} لعبة</p>
+      <div class="row" style="justify-content:center">
+      <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);});
   $("#catSearch").oninput=e=>{setup.search=e.target.value.trim();
-    $$("[data-cat]").forEach(b=>b.style.display=b.dataset.name.includes(setup.search)?"":"none");};
+    $$(".setup-cat-wrap").forEach(w=>w.style.display=w.dataset.name.includes(setup.search)?"":"none");
+    $$(".setup-group").forEach(g=>{
+      const any=[...g.querySelectorAll(".setup-cat-wrap")].some(w=>w.style.display!=="none");
+      g.style.display=any?"":"none";});};
   $("#randomCats").onclick=()=>{syncTeams();
-    const pool=S.categories.filter(c=>qsOf(c.id).length>=6);
+    const pool=S.categories.filter(c=>qsOf(c.id).length>=6&&!catExhausted(c));
     if(pool.length<6)return toast("تحتاج 6 فئات على الأقل فيها 6 أسئلة");
     setup.cats=[...pool].sort(()=>Math.random()-.5).slice(0,6).map(c=>c.id);
     toast("تم اختيار 6 فئات عشوائياً 🎲");renderSetup();};
@@ -1147,10 +1175,23 @@ function pickQuestions(catId){
     const q=pool[0];if(q)cells.push({qid:q.id,points,used:false});});
   return cells;
 }
+// wordtypes v158 rows: items = ["النوع|الكلمة|مواضع الحروف الناقصة", ...]
+function wordtypeRows(q){
+  const items=(q&&q.items)||[];
+  if(!items.length||!String(items[0]).includes("|"))return [];
+  return items.map(it=>{
+    const parts=String(it).split("|");
+    return {kind:parts[0]||"",word:parts[1]||"",
+      missing:String(parts[2]||"").split(",").filter(x=>x!=="").map(Number)};
+  }).filter(r=>r.word);
+}
 function qById(id){
   if(game&&game.trialQuestions&&game.trialQuestions[id])return game.trialQuestions[id];
   return S.questions.find(x=>x.id===id)
-    ||(window.HABWAH_SEED.questions||[]).find(x=>x.id===id);
+    ||(window.HABWAH_SEED.questions||[]).find(x=>x.id===id)
+    // Pre-v158 wordtypes questions purged by exact-replace: kept
+    // only so ongoing/history boards referencing them still play.
+    ||(window.HABWAH_LEGACY_QUESTIONS||[]).find(x=>x.id===id);
 }
 // Trial game: SAME fixed seed questions for every account/device, so
 // a second account gains nothing. Deterministic ids per category.
@@ -1505,6 +1546,12 @@ function specialBody(q,c){
       <p class="qtext nodots-text" dir="rtl">${esc(stripDots(q.text))}</p>${qMedia(q,"q")}`;
   }
   if(t==="wordtypes"){
+    const rows=wordtypeRows(q);
+    if(rows.length)return `<div class="wt-rows">${rows.map(r=>`
+      <div class="wt-row"><span class="kind-badge wt-kind">${esc(r.kind)}</span>
+      <div class="word-tiles wt-tiles" dir="rtl">${[...r.word].map((ch,i)=>
+        `<span class="word-tile ${r.missing.includes(i)?"missing":""}">${r.missing.includes(i)?"":esc(ch)}</span>`).join("")}</div></div>`).join("")}</div>`;
+    // Legacy single-word question (ongoing/history games from before v158).
     const word=String(q.answer||"").replace(/\s/g,"");
     const missing=q.missing>=0?q.missing:Math.floor(word.length/2);
     return `<span class="kind-badge">${esc(q.kind||"كلمة")}</span>
@@ -1833,6 +1880,11 @@ function answerSpecial(q,c){
   if(t==="blur")return q.qImage?`<img class="media" src="${esc(q.qImage)}" alt="الصورة واضحة">`:"";
   if(t==="nodots")return `<p class="muted">النص الأصلي بالنقاط:</p>`;
   if(t==="wordtypes"){
+    const rows=wordtypeRows(q);
+    if(rows.length)return `<div class="wt-rows">${rows.map(r=>`
+      <div class="wt-row"><span class="kind-badge wt-kind">${esc(r.kind)}</span>
+      <div class="word-tiles wt-tiles" dir="rtl">${[...r.word].map((ch,i)=>
+        `<span class="word-tile ${r.missing.includes(i)?"filled":""}">${esc(ch)}</span>`).join("")}</div></div>`).join("")}</div>`;
     const word=String(q.answer||"").replace(/\s/g,"");
     return `<span class="kind-badge">${esc(q.kind||"كلمة")}</span>
       <div class="word-tiles" dir="rtl">${[...word].map(ch=>
@@ -1908,7 +1960,7 @@ function award(teamIndex){
 function finishGame(){
   if(!game)return;game.finished=true;
   const[a,b]=game.teams,winner=a.score===b.score?null:(a.score>b.score?a:b);
-  S.history.unshift({id:game.id,date:game.date,cats:game.cats,board:game.board,trial:!!game.trial,
+  S.history.unshift({id:game.id,name:game.name||"",date:game.date,cats:game.cats,board:game.board,trial:!!game.trial,
     teams:game.teams.map(t=>({name:t.name,score:t.score})),
     winner:winner?winner.name:"تعادل"});
   S.currentGame=null;save();nav("winner");
@@ -1978,18 +2030,58 @@ async function resumeCurrentGame(){
 }
 
 // ── History ──────────────────────────────────────────────────────
+let histSearch="";
+function historyCardHTML(h,playCount,searchText){
+  const chips=(h.cats||[]).map(id=>{const c=catById(id);
+    return c?`<span class="hist-chip">${esc(c.icon||"❓")} ${esc(c.name)}</span>`
+      :`<span class="hist-chip">❓ فئة محذوفة</span>`;}).join("");
+  return `<article class="card hist-card" data-search="${esc(searchText)}">
+    <div class="hist-card-head"><strong class="hist-name">${esc(h.name||"لعبة حبوة")}</strong>
+    <span class="muted">عدد مرات اللعب: ${playCount}</span></div>
+    <div class="hist-chips">${chips}</div>
+    <p class="hist-meta">${(h.teams||[]).map(t=>esc(t.name)+" <strong>"+esc(t.score)+"</strong>").join(" × ")}
+    ${h.winner?` · الفائز: ${esc(h.winner)}`:""}
+    ${h.date?` · ${esc(new Date(h.date).toLocaleString("ar"))}`:""}</p>
+    <button type="button" class="btn-primary hist-play" data-replay="${esc(h.id)}">العب</button>
+  </article>`;
+}
 function renderHistory(){
-  app.innerHTML=`<div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button><h1 class="section-title">ألعابي</h1></div><p class="muted">إعادة أي لعبة تستهلك لعبة من التجريبية أو رصيدك مثل لعبة جديدة — الاستئناف للعبة الجارية بس بدون خصم</p>
-  ${S.currentGame&&!S.currentGame.finished?`<section class="card"><strong>لعبة جارية</strong>
-    <p class="muted">${(S.currentGame.teams||[]).map(t=>esc(t.name||"فريق")+" "+(Number(t.score)||0)).join(" × ")}</p>
-    <button class="btn-primary" id="resumeBtn">▶️ استئناف</button></section>`:""}
-  <div class="grid two" style="margin-top:1rem">${S.history.map(h=>`
-    <article class="card"><div class="row">${h.cats.map(id=>{const c=catById(id);
-      return c?`<span title="${esc(c.name)}">${esc(c.icon||"❓")}</span>`:"";}).join(" ")}</div>
-      <p>${h.teams.map(t=>esc(t.name)+" <strong>"+esc(t.score)+"</strong>").join(" × ")}</p>
-      <p class="muted">${new Date(h.date).toLocaleString("ar")} · الفائز: ${esc(h.winner)}</p>
-      <button data-replay="${esc(h.id)}">🔁 إعادة لعب</button></article>`).join("")||'<p class="muted">لا ألعاب سابقة بعد</p>'}</div>`;
+  ensureState();
+  const sig=h=>[...(h.cats||[])].sort().join(",");
+  const counts={};S.history.forEach(h=>{counts[sig(h)]=(counts[sig(h)]||0)+1;});
+  const cur=S.currentGame&&!S.currentGame.finished?S.currentGame:null;
+  const curSearch=cur?((cur.name||"")+" "+(cur.cats||[]).map(id=>catById(id)?catById(id).name:"").join(" ")): "";
+  app.innerHTML=`<div class="page-head"><button type="button" class="back-btn" data-back>› رجوع</button><h1 class="section-title">ألعابي</h1></div>
+  <p class="muted">إعادة أي لعبة تستهلك لعبة من التجريبية أو رصيدك مثل لعبة جديدة — الاستئناف للعبة الجارية بس بدون خصم</p>
+  <input id="histSearch" type="search" placeholder="🔎 ابحث باسم الفئة…" value="${esc(histSearch)}" class="hist-search">
+  <div class="hist-list" style="margin-top:1rem">
+  ${cur?`<article class="card hist-card hist-current" data-search="${esc(curSearch)}">
+    <div class="hist-card-head"><strong class="hist-name">${esc(cur.name||"لعبة حبوة")}</strong>
+    <span class="hist-live-badge">لعبة جارية</span></div>
+    <div class="hist-chips">${(cur.cats||[]).map(id=>{const c=catById(id);
+      return c?`<span class="hist-chip">${esc(c.icon||"❓")} ${esc(c.name)}</span>`:"";}).join("")}</div>
+    <p class="hist-meta">${(cur.teams||[]).map(t=>esc(t.name||"فريق")+" <strong>"+(Number(t.score)||0)+"</strong>").join(" × ")}</p>
+    <div class="row hist-actions"><button type="button" class="btn-primary hist-play" id="resumeBtn">▶️ استمرار</button>
+    <button type="button" class="btn-ghost hist-play" id="restartCurBtn">🔁 إعادة</button></div>
+  </article>`:""}
+  ${S.history.map(h=>historyCardHTML(h,counts[sig(h)]||1,
+      (h.name||"")+" "+(h.cats||[]).map(id=>catById(id)?catById(id).name:"").join(" "))).join("")
+    ||(cur?"":'<p class="muted">لا ألعاب سابقة بعد</p>')}
+  <p class="muted hist-empty hidden">لا ألعاب مطابقة للبحث</p>
+  </div>`;
+  const applySearch=()=>{
+    let any=false;
+    $$(".hist-card").forEach(card=>{
+      const show=!histSearch||(card.dataset.search||"").includes(histSearch);
+      card.style.display=show?"":"none";if(show)any=true;});
+    const empty=$(".hist-empty");if(empty)empty.classList.toggle("hidden",any);};
+  const search=$("#histSearch");
+  if(search)search.oninput=e=>{histSearch=e.target.value.trim();applySearch();};
+  applySearch();
   const r=$("#resumeBtn");if(r)r.onclick=()=>resumeCurrentGame();
+  const rc=$("#restartCurBtn");if(rc)rc.onclick=()=>{if(!gateCheck())return;
+    const g=S.currentGame;if(!g)return;
+    startSetup((g.cats||[]).filter(id=>catById(id)),true,g.board||null);};
   $$("[data-replay]").forEach(b=>b.onclick=()=>{if(!gateCheck())return;
     const h=S.history.find(x=>x.id===b.dataset.replay);if(!h)return;
     startSetup(h.cats.filter(id=>catById(id)),true,h.board||null);});
@@ -2179,10 +2271,10 @@ function adminCategorySection(c){
         <option value="">حسب الفئة</option>
         ${Object.entries(SPECIAL_LABELS).map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}
         <option value="standard">عادي</option></select></label>
-      <label>عناصر ترتيب/لستة (عنصر في كل سطر)<textarea name="itemsText" placeholder="العنصر الأول&#10;الثاني&#10;الثالث&#10;الرابع"></textarea></label>
+      <label>عناصر ترتيب/لستة، أو كلمات جماد نبات إنسان بصيغة: النوع|الكلمة|مواضع الحروف الناقصة (سطر لكل كلمة)<textarea name="itemsText" placeholder="العنصر الأول&#10;الثاني&#10;حيوان|حصان|0,3"></textarea></label>
       <label>حروف: الحرف الأول<input name="letter" maxlength="2" placeholder="ر"></label>
-      <label>جماد/نبات/إنسان: النوع<select name="kind"><option value="">—</option>
-        <option>جماد</option><option>نبات</option><option>إنسان</option></select></label>
+      <label>جماد/نبات/إنسان: النوع<input name="kind" list="kindList" placeholder="إنسان / حيوان / جماد / نبات / بلاد"><datalist id="kindList">
+        <option value="إنسان"></option><option value="حيوان"></option><option value="جماد"></option><option value="نبات"></option><option value="بلاد"></option></datalist></label>
       <label>الحرف الناقص (رقم موضعه بدءاً من 0)<input name="missing" type="number" min="-1" value="-1"></label>
       ${mediaField("qImage","صورة السؤال","image")}
       ${mediaField("qVideo","فيديو السؤال","video")}

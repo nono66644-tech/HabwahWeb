@@ -40,7 +40,7 @@ const PUBLIC_DOC="content";
 const PUBLIC_KEY="habwah_public_content_v1";
 // Static public content served with the site (content.json) so
 // question reads never burn Firestore quota; bump on content update.
-const STATIC_CONTENT_VERSION=157;
+const STATIC_CONTENT_VERSION=158;
 // One-time owner migration, revision 125: static v128 rewrites
 // the four newest categories' image URLs to habwah.pages.dev
 // (their assets were never uploaded to Vercel), so the owner doc
@@ -53,8 +53,8 @@ const STATIC_CONTENT_VERSION=157;
 // stamp, owner edits/deletions behave normally and the static
 // v128 release is never re-applied over them.
 const OWNER_EXACT_CONTENT_VERSION=1006; // v146 bab count purge
-const OWNER_EXACT_STATIC_VERSION=157; // static release applied exactly
-const OWNER_PUBLISH_VERSION_FLOOR=158; // force-publish overwrites stale overlay
+const OWNER_EXACT_STATIC_VERSION=158; // static release applied exactly
+const OWNER_PUBLISH_VERSION_FLOOR=159; // force-publish overwrites stale overlay
 // Categories whose question set was REPLACED wholesale in a static
 // release (categoryId -> static version of the replacement). A
 // union merge must never resurrect pre-replacement questions from
@@ -66,7 +66,7 @@ const OWNER_PUBLISH_VERSION_FLOOR=158; // force-publish overwrites stale overlay
 // (owner state + published meta), normal owner admin additions
 // to the category behave normally again. Add future wholesale
 // category replacements here with their static version.
-const STATIC_EXACT_REPLACE_CATEGORIES={"bab-alhara":146,"goal-scorer":157};
+const STATIC_EXACT_REPLACE_CATEGORIES={"bab-alhara":146,"goal-scorer":157,"wordtypes":158};
 // Owner edits auto-publish to Firestore (version+1); clients load
 // static content.json first, then check the Firestore meta version
 // at most once per device per 6h and only fetch chunks if newer.
@@ -314,6 +314,10 @@ function validCurrentGame(g,categories,questions){
      ||g.teams.some(t=>!t||typeof t!=="object"))return false;
   const catIds=new Set(categories.map(c=>c&&c.id));
   const qIds=new Set(questions.map(q=>q&&q.id));
+  // Pre-replacement questions kept as reference only (data.js) so an
+  // ongoing game board referencing them is never invalidated by an
+  // exact-replace purge.
+  (window.HABWAH_LEGACY_QUESTIONS||[]).forEach(q=>{if(q&&q.id)qIds.add(q.id);});
   const trial=(g.trialQuestions&&typeof g.trialQuestions==="object")
     ?g.trialQuestions:{};
   return g.cats.every(id=>typeof id==="string"&&catIds.has(id)
