@@ -30,10 +30,14 @@
 .arc-teal{background:#0aa79a}.arc-black{background:#191919}.arc-white{background:#fff;color:#151515;border:2px solid #f0e6de}.arc-red{background:#e63329;min-height:146px}.arc-green{background:#159947}.arc-yellow{background:#ffc21c;color:#3a2a00}.arc-blue{background:#1b6ac9}
 .boot-loading{text-align:center;color:#888;font-weight:800;padding:1.2rem}.boot-spin{display:inline-block;width:22px;height:22px;border:3px solid #f3d9c8;border-top-color:#e63329;border-radius:50%;animation:bspin .8s linear infinite;vertical-align:-6px;margin-inline-end:.5rem}
 @keyframes bspin{to{transform:rotate(360deg)}}
-@media(max-width:640px){.sj-hero{padding-top:1.4rem}.sj-arc{gap:.3rem}.sj-arc-card{min-height:92px}.arc-red{min-height:126px}.sj-nav{display:none}}
+.sj-create-big{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.35rem;width:min(560px,92vw);margin:0 auto;padding:2.6rem 1.4rem 2rem;border:0;color:#fff;background:linear-gradient(180deg,#f21b1b,#e63329 55%,#ff3d1a);border-radius:28px;box-shadow:0 22px 44px rgba(230,51,41,.35);font-family:inherit}
+.sj-create-plus{position:absolute;top:-34px;inset-inline-start:50%;transform:translateX(50%);width:68px;height:68px;border-radius:50%;display:grid;place-items:center;background:#e63329;color:#fff;border:5px solid #fff;font-size:2.4rem;font-weight:900;line-height:1;box-shadow:0 14px 28px rgba(230,51,41,.4)}
+.sj-create-label{font-size:clamp(2rem,7vw,2.9rem);font-weight:900;line-height:1.2}
+.sj-create-sub{font-size:clamp(.95rem,3.4vw,1.15rem);font-weight:700;color:#ffe9e2}
+@media(max-width:640px){.sj-hero{padding-top:1.4rem}.sj-nav{display:none}}
 </style>
-<link rel="preload" as="style" href="styles.css?v=20261227red157" onload="this.onload=null;this.rel='stylesheet'">
-<noscript><link rel="stylesheet" href="styles.css?v=20261227red157"></noscript>
+<link rel="preload" as="style" href="styles.css?v=20261231home158" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="styles.css?v=20261231home158"></noscript>
 </head>
 <body>
 <header class="topbar">
@@ -74,20 +78,18 @@
     <h1 class="sj-slogan">هنا تُولد هيبة الأبطال</h1>
     <p class="sj-hero-sub">٦ فئات، ٣٦ سؤال، ومعاهم ٣ وسائل مساعدة</p>
   </section>
-  <section class="sj-arc-wrap" aria-label="أقسام حبوة"><div class="sj-arc">
-    <button class="sj-arc-card arc-teal" disabled>ألعاب حبوة</button>
-    <button class="sj-arc-card arc-black" disabled>رمضانيات</button>
-    <button class="sj-arc-card arc-white" disabled>إنشاء بطولة</button>
-    <button class="sj-arc-card arc-red" disabled>إنشاء لعبة</button>
-    <button class="sj-arc-card arc-green" disabled>كأس العالم</button>
-    <button class="sj-arc-card arc-yellow" disabled>حبوة كيدز</button>
-    <button class="sj-arc-card arc-blue" disabled>حبوة STUDENTS</button>
-  </div><p class="boot-loading"><span class="boot-spin"></span>جارٍ تجهيز حبوة…</p></section>
+  <section class="sj-arc-wrap" aria-label="إنشاء لعبة">
+    <button class="sj-create-big" disabled>
+      <span class="sj-create-plus" aria-hidden="true">+</span>
+      <span class="sj-create-label">إنشاء لعبة</span>
+      <span class="sj-create-sub">٦ فئات • ٣٦ سؤال • فريق ضد فريق</span>
+    </button>
+  <p class="boot-loading"><span class="boot-spin"></span>جارٍ تجهيز حبوة…</p></section>
 </div></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card" id="modalCard"></div></div>
-<script defer src="js/data.js?v=20261227red157"></script>
-<script defer src="js/cloud.js?v=20261227red157"></script>
-<script defer src="js/app.js?v=20261227red157"></script>
+<script defer src="js/data.js?v=20261231home158"></script>
+<script defer src="js/cloud.js?v=20261231home158"></script>
+<script defer src="js/app.js?v=20261231home158"></script>
 </body>
 </html>
