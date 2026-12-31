@@ -1012,8 +1012,8 @@ function renderHome(){
 }
 
 // ── Setup ────────────────────────────────────────────────────────
-function startSetup(presetCats,replay,replayBoard){
-  setup={replay:!!replay,replayBoard:replayBoard||null,
+function startSetup(presetCats,replay,replayBoard,lockedCats){
+  setup={replay:!!replay,replayBoard:replayBoard||null,lockedCats:!!lockedCats,
     replayCats:replay&&presetCats?[...presetCats]:null,gameName:"",cats:presetCats?[...presetCats]:[],lifelines:["double","call","pit"],
     filter:"الكل",search:"",
     teams:[{name:"الفريق الأول",players:""},{name:"الفريق الثاني",players:""}]};
@@ -1058,6 +1058,7 @@ function setupCatCard(c){
 }
 function renderSetup(){
   if(!setup)startSetup();
+  const lockedCats=!!setup.lockedCats;
   setup.filter=setup.filter||"الكل";setup.search=setup.search||"";
   const groups=[...new Set(["الكل",...S.categories.map(c=>c.group||"عامة"),"خاصة"])];
   const visible=S.categories.filter(c=>{
@@ -1069,13 +1070,14 @@ function renderSetup(){
   app.innerHTML=`<div class="setup-page">
   <div class="setup-head">
     <button type="button" class="back-btn" data-back>› رجوع</button>
-    <h1>إنشاء لعبة</h1>
-    <h2>اختر فئاتكم <span class="setup-count">${setup.cats.length}/6</span></h2>
-    <span class="muted setup-head-hint">٣ لفريقك و٣ للمنافس، ٦ فئات بـ٣٦ سؤال — أول ٣ للفريق الأول، والثلاث اللي بعدها للفريق الثاني</span>
+    <h1>${lockedCats?"إعادة اللعبة":"إنشاء لعبة"}</h1>
+    <h2>${lockedCats?"فئات اللعبة":"اختر فئاتكم"} <span class="setup-count">${setup.cats.length}/6</span></h2>
+    <span class="muted setup-head-hint">${lockedCats?"نفس فئات اللعبة الست، وما تتغير":"٣ لفريقك و٣ للمنافس، ٦ فئات بـ٣٦ سؤال — أول ٣ للفريق الأول، والثلاث اللي بعدها للفريق الثاني"}</span>
     <div class="setup-team-counts"><span class="t1">الفريق الأول: ${Math.min(3,setup.cats.length)}/3</span><span class="t2">الفريق الثاني: ${Math.max(0,setup.cats.length-3)}/3</span></div>
     ${trialNoticeHTML()}
     ${fsBtn()}
   </div>
+  ${lockedCats?`<div class="hist-chips" aria-label="فئات اللعبة">${setup.cats.map(id=>{const c=catById(id);return c?`<span class="hist-chip">${esc(c.icon||"❓")} ${esc(c.name)}</span>`:"";}).join("")}</div>`:`
   <div class="setup-tools">
     <div class="setup-filters" role="tablist">${groups.map(g=>
       `<button data-filter="${esc(g)}" class="${setup.filter===g?"active":""}">${esc(g)}</button>`).join("")}</div>
@@ -1090,8 +1092,8 @@ function renderSetup(){
     <strong>الفئات المختارة: ${setup.cats.length}/6</strong>
     <span class="setup-pin-names">${setup.cats.map(id=>esc(catById(id)?catById(id).name:"")).join(" · ")||"لم تختر بعد"}</span>
     <button class="btn-primary" id="setupNext" ${setup.cats.length===6?"":"disabled"}>التالي: معلومات الفرق ←</button>
-  </div>
-  <h2 class="section-title" id="teamsStep">2) حدّد معلومات الفرق</h2>
+  </div>`}
+  <h2 class="section-title" id="teamsStep">${lockedCats?"1":"2"}) حدّد معلومات الفرق</h2>
   <label class="game-name-field">اسم اللعبة<input id="gameName" value="${esc(setup.gameName||"")}" placeholder="مثال: تحدي الجمعة"></label>
   <div class="grid two" style="margin-top:1rem">${setup.teams.map((t,i)=>`
     <section class="card ${i===0?"team-a":"team-b"}"><h3>${i===0?"🟢 الفريق الأول":"🔴 الفريق الثاني"}</h3>
@@ -1099,7 +1101,7 @@ function renderSetup(){
       return `<span title="${l.name}" style="background:${l.color}">${l.icon}</span>`;}).join("")}</div>
     <label>اسم الفريق<input data-team="${i}" data-field="name" value="${esc(t.name)}"></label>
     <label style="margin-top:.7rem">اللاعبون (اسم في كل سطر)<textarea data-team="${i}" data-field="players" placeholder="لاعب 1&#10;لاعب 2">${esc(t.players)}</textarea></label></section>`).join("")}</div>
-  <h2 class="section-title">3) اختر 3 وسائل مساعدة <span class="muted">(${setup.lifelines.length}/3)</span></h2>
+  <h2 class="section-title">${lockedCats?"2":"3"}) اختر 3 وسائل مساعدة <span class="muted">(${setup.lifelines.length}/3)</span></h2>
   <div class="grid cats">${HABWAH_LIFELINES.map(l=>`
     <button class="card lifeline ${setup.lifelines.includes(l.id)?"selected":""}" data-life="${l.id}">
     <span class="icon sj-life-icon" style="background:${l.color}">${l.icon}</span><strong>${l.name}</strong>
@@ -1123,12 +1125,12 @@ function renderSetup(){
       <p class="muted">باقي لك ${rem.questions} سؤال · يكفي ${rem.games} لعبة</p>
       <div class="row" style="justify-content:center">
       <button class="btn-ghost" onclick="closeModal()">إغلاق</button></div>`);});
-  $("#catSearch").oninput=e=>{setup.search=e.target.value.trim();
+  const catSearch=$("#catSearch");if(catSearch)catSearch.oninput=e=>{setup.search=e.target.value.trim();
     $$(".setup-cat-wrap").forEach(w=>w.style.display=w.dataset.name.includes(setup.search)?"":"none");
     $$(".setup-group").forEach(g=>{
       const any=[...g.querySelectorAll(".setup-cat-wrap")].some(w=>w.style.display!=="none");
       g.style.display=any?"":"none";});};
-  $("#randomCats").onclick=()=>{syncTeams();
+  const randomCats=$("#randomCats");if(randomCats)randomCats.onclick=()=>{syncTeams();
     const pool=S.categories.filter(c=>qsOf(c.id).length>=6&&!catExhausted(c));
     if(pool.length<6)return toast("تحتاج 6 فئات على الأقل فيها 6 أسئلة");
     setup.cats=[...pool].sort(()=>Math.random()-.5).slice(0,6).map(c=>c.id);
@@ -1145,13 +1147,13 @@ function renderSetup(){
     // Exact replay reuses its stored board, so fresh-question
     // availability must not block it. If categories were changed
     // in setup it is a normal new game and needs fresh questions.
-    const exactReplay=!!(setup.replay&&setup.replayBoard&&setup.replayCats
+    const exactReplay=!!(!setup.lockedCats&&setup.replay&&setup.replayBoard&&setup.replayCats
       &&setup.cats.length===setup.replayCats.length
       &&setup.cats.every(id=>setup.replayCats.includes(id)
         &&Array.isArray(setup.replayBoard[id])&&setup.replayBoard[id].length));
     const lacking=exactReplay?[]:setup.cats.filter(id=>{const f=qsOf(id).filter(q=>!isPlayed(q));
       return catType(catById(id))==="lista"?f.length<6:[200,400,600].some(pt=>f.filter(q=>q.points===pt).length<2);});
-    if(lacking.length)return toast("خلصت أسئلة هالفئات عندك وما تتكرر: "+lacking.map(id=>catById(id).name).join("، ")+" — اختر فئات ثانية");
+    if(lacking.length)return toast("خلصت أسئلة هالفئات عندك وما تتكرر: "+lacking.map(id=>catById(id).name).join("، ")+(setup.lockedCats?"":" — اختر فئات ثانية"));
     const btn=$("#startBtn");btn.disabled=true;btn.textContent="جارٍ التأكد من حسابك…";
     const started=await newGame();
     if(!started){btn.disabled=false;btn.textContent="ابدأ اللعب";}};
@@ -1227,7 +1229,7 @@ async function newGame(){
     game=null;gateCheck();return false;
   }
   game.trial=creditKind==="trial";
-  const exactReplay=!!(setup.replay&&setup.replayBoard&&setup.replayCats
+  const exactReplay=!!(!setup.lockedCats&&setup.replay&&setup.replayBoard&&setup.replayCats
     &&setup.cats.length===setup.replayCats.length
     &&setup.cats.every(id=>setup.replayCats.includes(id)
       &&Array.isArray(setup.replayBoard[id])&&setup.replayBoard[id].length));
@@ -2081,10 +2083,14 @@ function renderHistory(){
   const r=$("#resumeBtn");if(r)r.onclick=()=>resumeCurrentGame();
   const rc=$("#restartCurBtn");if(rc)rc.onclick=()=>{if(!gateCheck())return;
     const g=S.currentGame;if(!g)return;
-    startSetup((g.cats||[]).filter(id=>catById(id)),true,g.board||null);};
+    const cats=[...new Set((g.cats||[]).filter(id=>catById(id)))];
+    if(cats.length!==6)return toast("ما نقدر نعيد هاللعبة لأن فئاتها ناقصة");
+    startSetup(cats,true,null,true);};
   $$("[data-replay]").forEach(b=>b.onclick=()=>{if(!gateCheck())return;
     const h=S.history.find(x=>x.id===b.dataset.replay);if(!h)return;
-    startSetup(h.cats.filter(id=>catById(id)),true,h.board||null);});
+    const cats=[...new Set((h.cats||[]).filter(id=>catById(id)))];
+    if(cats.length!==6)return toast("ما نقدر نعيد هاللعبة لأن فئاتها ناقصة");
+    startSetup(cats,true,null,true);});
 }
 
 // ── Admin ────────────────────────────────────────────────────────
