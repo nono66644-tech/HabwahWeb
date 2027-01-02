@@ -1,0 +1,40 @@
+name: v164-unzip-temp
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract who-player v164 images
+        run: |
+          set -eux
+          rm -rf /tmp/v164unz
+          mkdir -p /tmp/v164unz
+          unzip -q v164-assets.zip -d /tmp/v164unz
+          echo "--- zip contents (first 20) ---"
+          find /tmp/v164unz -type f | sort | head -20 || true
+          echo "total files in zip: $(find /tmp/v164unz -type f | wc -l)"
+          SRC=""
+          if [ -d /tmp/v164unz/assets/who-player-v164 ]; then SRC=/tmp/v164unz/assets/who-player-v164;
+          elif [ -d /tmp/v164unz/who-player-v164 ]; then SRC=/tmp/v164unz/who-player-v164;
+          else SRC=$(find /tmp/v164unz -type d -name who-player-v164 | head -1); fi
+          if [ -z "$SRC" ]; then SRC=/tmp/v164unz; fi
+          echo "source dir: $SRC"
+          rm -rf assets/who-player-v164
+          mkdir -p assets/who-player-v164
+          cp -R "$SRC"/. assets/who-player-v164/
+          find assets/who-player-v164 -name '__MACOSX' -type d -prune -exec rm -rf {} + || true
+          find assets/who-player-v164 -name '.DS_Store' -delete || true
+          echo "files in assets/who-player-v164: $(find assets/who-player-v164 -type f | wc -l)"
+          find assets/who-player-v164 -type f | sort | head -20 || true
+          rm -f v164-assets.zip
+          rm -f .github/workflows/v164-unzip-temp.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short | head -20 || true
+          git commit -m "Add who-player v164 images (156) under assets/who-player-v164"
+          git push
